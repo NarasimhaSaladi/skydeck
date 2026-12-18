@@ -1,34 +1,128 @@
-# Skydeck for Windows
+<div align="center">
 
-Windows 11 x64 desktop command bar for the private Spark pipeline. No Mac client, browser server, Gemini key or sibling Freefall checkout required.
+# Skydeck
+
+**A Windows desktop agent you can ask to explain, point, preview, or act.**
+
+Speak a task, review the transcript, and decide how much control to hand over.
+
+<img src="docs/skydeck.png" width="632" alt="Skydeck in Practice mode with Click the Save button entered, ready to preview without sending input">
+
+[How it works](#how-it-works) · [Engineering decisions](#engineering-decisions) · [Quick start](#quick-start) · [Tests](#tests)
+
+</div>
+
+## One task, four levels of control
+
+Imagine you're looking at an unfamiliar editor and want to save your work.
+
+| Mode | What you ask | What happens |
+| :--- | :--- | :--- |
+| **Find** | “The Save button” | Deixis marks the control for 3.5 seconds without moving your pointer. |
+| **Guide** | “How do I save this file?” | Skydeck explains the next step and can point to the control. You click. |
+| **Practice** | “Click the Save button” | The planner proposes actions. A simulated input backend previews one turn. |
+| **Live** | “Click the Save button” | After your approval, Skydeck can click and check the resulting screen. |
+
+Skydeck starts in **Practice** and returns to it after a Live run. Only Live can send mouse or keyboard input.
+
+## How it works
+
+Skydeck splits the work between a Windows client and a private inference server. Speech stays on the laptop. The server handles visual reasoning, target location, and risk assessment.
+
+```mermaid
+flowchart TD
+    Voice["Speak"] --> Whisper["Local Whisper large-v3-turbo"]
+    Whisper --> Task["Review or type a task"]
+    Task --> Context["Task + primary screen"]
+    Context -->|Find| Deixis["Deixis-4B · locate a control"]
+    Context -->|Guide, Practice, Live| Qwen["Qwen3.8-Flash-Next · plan"]
+    Qwen -->|Guide| Guide["Explain and mark"]
+    Qwen -->|Named click| Deixis
+    Deixis -->|Find| Mark["Show a ring"]
+    Deixis -->|Click coordinates| Gate["Windows safety rules + Sage-Decision"]
+    Qwen -->|Other actions| Gate
+    Gate -->|Practice| Preview["Simulate input"]
+    Gate -->|Allowed in Live| Win["Win32 mouse and keyboard"]
+    Win --> Verify["Check updated screen with Sage"]
+    Verify -->|More work| Qwen
+
+    classDef local fill:#172337,color:#eaf2ff,stroke:#8eaaca
+    classDef model fill:#123831,color:#c8fff2,stroke:#50d7b8
+    classDef live fill:#452722,color:#ffe1d9,stroke:#ff967f
+    class Voice,Whisper,Task,Context,Guide,Mark,Preview local
+    class Qwen,Deixis,Gate,Verify model
+    class Win live
+```
+
+## Engineering decisions
+
+**What if the screen changes while the model is thinking?** A click that was correct a second ago might now land on a different control. For a named click, Skydeck records the screen-change counter before asking Deixis for coordinates. It checks again after localization and before dispatch. If the target disappears or a change is detected, the run stops instead of typing into the wrong field. [Implementation](src/freefall/brain/loop.py) · [Regression test](tests/test_skydeck.py)
+
+| Design choice | Why it matters |
+| :--- | :--- |
+| [Separate Find path](src/skydeck/engine.py) | A request to locate a button skips the planner and never constructs an input backend. |
+| [Change-gated capture](src/freefall/capture/gate.py) | A small grayscale comparison filters nearly identical frames before JPEG encoding. Periodic refreshes keep the view current. |
+| [Local speech recognition](src/freefall/audio/gpu_speech.py) | Voice activity detection isolates one utterance. Whisper runs on CUDA with a CPU fallback. A transcript is editable, not an instruction to act. |
+| [Windows input monitoring](src/freefall/act/interrupt_win.py) | Tagged input distinguishes the agent's events from yours. Live refuses to start if the monitor is unavailable. |
+| [Independent task state](src/skydeck/engine.py) | Each request gets a fresh in-memory task store, so unfinished work cannot silently become part of the next prompt. |
+
+**Example from a Practice run:** On a generated 800 × 480 screen, the Save button occupied `(310, 180)` to `(490, 260)`. Qwen requested a named click, Deixis returned `(400, 218)` in screen pixels, and Sage allowed the simulated action. That was two pixels from the button's center. No input was sent. This is one integration example, not an accuracy benchmark.
+
+## Quick start
+
+**Requirements:** Windows 11 x64, Python 3.12 with Tcl/Tk, [uv](https://docs.astral.sh/uv/), and access to a compatible inference server. NVIDIA acceleration is optional.
+
+> [!IMPORTANT]
+> This repository contains the Windows client, not the model servers. A generic OpenAI-compatible endpoint alone is insufficient. The configured base URL must serve the APIs below.
+
+| Endpoint | Required capability |
+| :--- | :--- |
+| `POST /v1/chat/completions` | Streaming vision requests for `qwen3.8-flash-next` and structured coordinates for `deixis-4b` |
+| `POST /v1/decisions` | [Sage-Decision-1.5-4B adapter](src/freefall/decide/sage.py) for risk and completion checks |
 
 ```powershell
-cd "$HOME\dev\skydeck"
+git clone https://github.com/NarasimhaSaladi/skydeck.git
+cd skydeck
+.\Setup.ps1
+
+# Replace the placeholder with your trusted server's private address.
 $env:SKYDECK_SPARK_URL = "http://<your-spark-ip>:8001/v1"
 .\Skydeck.ps1
 ```
 
-On a new machine, install `uv` and Python 3.12 with Tcl/Tk, then run `.\Setup.ps1` first. For a console-free launch use `.\.venv\Scripts\skydeck.exe`. The GPU extra targets NVIDIA; Whisper falls back to CPU if CUDA cannot start. The first speech request may download the model if not cached.
+For a persistent setup, put just the base URL in `.env.spark` at the project root. Git ignores this file. The environment variable takes precedence. Launch without a console using `.\.venv\Scripts\skydeck.exe`.
 
-## Try it
+### First run
 
-1. Connect Tailscale. Close sensitive windows and put a harmless test window on the primary display.
-2. Press **Ctrl+Shift+Space** to bring back the bar. Type or choose **Speak** and pause after one sentence. Check the editable transcript before Run. There is no always-on mic.
-3. **Practice** previews a single planner turn, never injecting input. **Guide** explains and can mark controls. **Find** takes a target like `the Save button` directly to Deixis without clicking. Marks last 3.5 seconds.
-4. **Live** requires approval each run and returns to Practice afterward. Check the target window before starting. Mouse or keyboard takeover interrupts actions. Answer an action prompt with **Y** or **N**; timeout denies. Press **Esc twice** during Live, use **Stop**, or press the global shortcut again to cancel. Do not run elevated.
-5. For an actual screenshot, choose **Snip locally** and drag a rectangle. Esc cancels. This separate action writes a PNG to `~\Pictures\Skydeck` without a model call. A planner description is not a saved image.
+1. Connect to your private network, such as Tailscale. Close sensitive windows and open a harmless test document on the primary display.
+2. Choose **Speak** or type a command. The first voice request may download Whisper weights. Review the text before selecting **Run**.
+3. Try **Find** or **Practice** first. In Live, approve each run and answer any additional action prompts with **Y** or **N**. A timeout denies the action.
 
-## Data and behavior
+| Control | Action |
+| :--- | :--- |
+| <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>Space</kbd> | Show the command bar or cancel the current request |
+| <kbd>Esc</kbd> twice or **Stop** | Stop a Live run |
+| **Snip locally** | Drag to save a PNG to `~\Pictures\Skydeck` without a model call |
 
-Run sends the task and primary-screen images to your configured Spark over the private tailnet, including in Practice. Use only a trusted endpoint. To save the URL locally, put just the base URL in `.env.spark` in the project root (ignored by Git). `SKYDECK_SPARK_URL` takes precedence. This is not offline or sandboxed. Find sends only the target and screenshot. Local microphone audio is processed by energy VAD and faster-whisper large-v3-turbo. Cached weights use `~\.freefall\models` (or `FREEFALL_MODELS_DIR`). The only shared coordination file is Freefall's per-user acting lock. Requests use separate in-memory task stores. Activity shows the last 30 results, not a conversation or disk log.
+### Privacy and limits
 
-Qwen3.8-Flash-Next streams commands. For `point "Click ..."` Deixis-4B locates the named target and the resulting click passes through the normal safety gate. A missing target or detected screen change cancels it. Qwen can also emit ordinary coordinates. Sage-Decision handles risk and Live completion checks. Neither localization nor completion checks are infallible. Watch Live runs; never assume a change on screen proves success.
+- **Leaves the device:** the task and primary-screen images go to the configured server, including in Practice. Find sends the target and a screenshot. Use only a trusted endpoint.
+- **Stays local:** microphone audio, saved snips, and the in-memory activity list of up to 30 results. The microphone is not always on.
+- **Live is not sandboxed.** Watch each run and do not launch elevated. Screen-change detection can miss small changes, Qwen can emit direct coordinates, and visual verification can be wrong.
 
-## Design sources
+## Tests
 
-- [Freefall](https://github.com/walidboulanouar/freefall/tree/8fc22dd0255aebf05d1aa777dd2920ebdcdd472a): MIT-licensed engine and test subset under `src\freefall` and `tests`, including local Windows changes. Original notice in `LICENSE`. Keep streaming, change-gated capture, Windows input hooks, UI Automation focus checks, cursor overlay and gate. Omit Swift, macOS capture/input implementations, installers, MCP and multi-provider services.
-- [OpenSky screens](https://github.com/saadkamal/opensky/blob/main/design/SCREENS.md): compact bar, practice before action, explicit sharing and confirmation. Keep speech local and require transcript review rather than continuously streaming.
-- [openSkydive](https://github.com/ThinkFlowLab/openSkydive): shortcut, voice/text entry and visible progress. Use Tk and Win32 rather than adding a second webview/Rust build.
-- [Microsoft UFO](https://github.com/microsoft/UFO/blob/main/ufo/README.md): combine native Windows signals with vision. Skydeck reads focused-control metadata, not a full accessibility tree or multi-agent system.
+The offline suite uses simulated input and fake providers. It covers stale targets, missing input hooks, display scaling, keyboard and mouse handling, and local screenshot cropping.
 
-Run offline tests with `.\.venv\Scripts\python -m pytest -q`. They use fake providers and simulated input.
+```powershell
+.\.venv\Scripts\python -m pytest -q
+.\.venv\Scripts\ruff check src tests
+```
+
+## Project origins
+
+Skydeck builds on the [MIT-licensed Freefall engine](https://github.com/walidboulanouar/freefall/tree/8fc22dd0255aebf05d1aa777dd2920ebdcdd472a). The adapted runtime and upstream tests live in [`src/freefall`](src/freefall) and [`tests`](tests). The [Skydeck application](src/skydeck) brings together the Windows command bar, local voice review, Spark routing, and native controls.
+
+Design references: [OpenSky](https://github.com/saadkamal/opensky/blob/main/design/SCREENS.md) for practice and confirmation flows, [openSkydive](https://github.com/ThinkFlowLab/openSkydive) for shortcut-driven interaction, and [Microsoft UFO](https://github.com/microsoft/UFO/blob/main/ufo/README.md) for combining Windows accessibility signals with vision.
+
+[MIT License](LICENSE)
