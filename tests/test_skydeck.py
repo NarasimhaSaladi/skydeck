@@ -512,6 +512,41 @@ def test_gemini_backend_plans_with_gemini_and_needs_a_key(monkeypatch, screen):
     assert Settings(backend="Bing", gemini_model=" ").clean().backend == "Local"
 
 
+def test_answering_a_confirmation_is_not_a_takeover_and_an_unknown_app_goes_to_the_planner(monkeypatch, screen):
+    from skydeck import launcher
+
+    # "Open Flipkart": no such app, folder or link, so the planner gets the request instead of an error.
+    monkeypatch.setattr(launcher, "load", lambda: None)
+    monkeypatch.setattr(launcher, "_apps", {"notepad": "N"})
+    provider = FakeProvider(script=['say "It is a website."\ndone "told"\n'])
+    monkeypatch.setattr(engine, "OpenAICompatibleProvider", Mock(return_value=provider))
+    asyncio.run(engine.run("Can you open Flipkart?", "Practice", KillSwitch(), Mock(), None, Mock()))
+    assert len(provider.calls) == 1 and launcher.resolves("notepad") and not launcher.resolves("Flipkart")
+
+    # The user moves the mouse to answer a confirmation: the step they allow must still run.
+    provider = FakeProvider(script=['press alt+f4\ndone "closed"\n'])
+    monkeypatch.setattr(engine, "OpenAICompatibleProvider", Mock(return_value=provider))
+    hooks = {}
+
+    def monitor(stop, on_user_input, on_kill):
+        hooks["input"] = on_user_input
+        return Mock(start=Mock(return_value=Mock(error=None, idle_for=lambda: 9.0)))
+
+    monkeypatch.setattr(engine, "UserInputMonitor", monitor)
+    asked = []
+
+    async def confirm(cmd, verdict):
+        asked.append(cmd.raw)
+        hooks["input"]("mouse_move", None, None)  # on the way to the Allow button
+        return True
+
+    lines = []
+    asyncio.run(engine.run("close this", "Live", KillSwitch(), lines.append, confirm, Mock()))
+    assert asked == ["press alt+f4"]
+    # Without this, the allowed step was dropped ("SKIPPED ... stopped before it was sent").
+    assert not any("SKIPPED" in line or "interrupted" in line for line in lines), lines
+
+
 def test_journal_keeps_one_line_per_event_and_never_raises(tmp_path):
     import json
 

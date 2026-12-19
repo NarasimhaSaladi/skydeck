@@ -449,6 +449,8 @@ class DesktopExecutor(Executor):
         if at is None:
             res.error = f"stale_target: #{cmd.args['el']} is off the screen"
             return res
+        if self.report:
+            self.report(f"  element -> {what}, centre now ({x:.0f}, {y:.0f}) on screen")
         click = await self.execute(Command("click", {"x": at[0], "y": at[1], "button": "left", "count": 1}, cmd.raw), frame)
         if click.error or cmd.verb != "el_type":
             click.command = cmd
@@ -470,6 +472,10 @@ class DesktopExecutor(Executor):
         if self.live and cmd.verb != "point_at":
             await self.glide(x, y)
             res = await super().execute(cmd, frame)
+            if self.report and cmd.verb != "move":
+                # Where the pointer really acted, for the session journal.
+                px, py = cursor_position()
+                self.report(f"  pointer -> {cmd.verb} aimed ({x:.0f}, {y:.0f}), pointer at ({px:.0f}, {py:.0f})")
             if self.stage and cmd.verb in {"click", "double"} and not res.error:
                 self.stage.ripple(x, y)
             return res
@@ -535,6 +541,19 @@ async def run(
                 return f"Marked ({x:.0f}, {y:.0f}) on the primary display. No click sent."
 
             sage = judge(settings)
+            # While a risky step waits for the user's answer Skydeck is not acting, and the user
+            # has to move the mouse to answer: that is not taking the desktop over. A takeover
+            # there dropped the step the user had just allowed and forgot the target app.
+            waiting = {"count": 0, "until": 0.0}
+
+            async def ask(cmd, verdict):
+                waiting["count"] += 1
+                try:
+                    return await confirm(cmd, verdict)
+                finally:
+                    waiting["count"] -= 1
+                    waiting["until"] = time.monotonic() + 1.0  # the click that answered is still arriving
+
             front = WinFrontApp()
             # The app's controls by name (UI Automation), so the planner presses #N instead of guessing pixels.
             elements = uia.UiaStore(display) if settings.elements else None
@@ -553,6 +572,8 @@ async def run(
             if settings.instant and mode != "Guide" and not partial:
                 pid = front.front_pid() if front else None
                 intent = instant_intent(text, front.bundle_id(pid) if pid else None)
+                if intent is not None and intent.kind == "open" and not launcher.resolves(intent.text):
+                    intent = None  # not an app, folder or link Skydeck can open itself: the planner finds a way
                 if intent is not None:
                     frame = await ring.wait_first()
                     if not frame:
@@ -579,7 +600,9 @@ async def run(
                 executor=executor,
                 killswitch=stop,
                 clock=clock,
-                gate=SafetyGate(sage, confirm=confirm, live=live, confirmations=settings.confirm_risky),
+                gate=SafetyGate(
+                    sage, confirm=ask if confirm else None, live=live, confirmations=settings.confirm_risky
+                ),
                 tasks=tasks,
                 printer=tell,
                 cursor=cursor_position,
@@ -620,6 +643,8 @@ async def run(
                 executor.user_event_count = lambda: brain.takeovers
 
                 def takeover(kind, keycode, at):
+                    if waiting["count"] or time.monotonic() < waiting["until"]:
+                        return  # answering a confirmation, not taking over
                     if keycode is None and windows.pointer_on_own():
                         return  # a click on Skydeck's pill or its Allow button is an answer, not a takeover
                     loop.call_soon_threadsafe(brain.interrupt, f"user {kind}", keycode, at)

@@ -229,6 +229,15 @@ def open_browser(app, instructions):
     return f"{app.title()} ({name})"
 
 
+def resolves(name):
+    """True when `open_name` has something to open for `name`: a link, a folder or a Start app."""
+    text = name.strip()
+    if _LINK.match(text) or instant_link(text) or folder(text):
+        return True
+    load()
+    return find_app(text) is not None
+
+
 def open_name(name, instructions=""):
     """Open `name`. Returns what was opened; raises ValueError with a line the planner can act on.
     `instructions`: the user's standing instructions, read for which browser profile to use."""

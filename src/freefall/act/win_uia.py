@@ -102,7 +102,11 @@ def _bstr(el: int, slot: int) -> str:
     try:
         return ctypes.wstring_at(out.value)
     finally:
-        ctypes.oledll.oleaut32.SysFreeString(out)
+        # SysFreeString returns nothing. Called through oledll, whatever is left in the
+        # register is read as an HRESULT and raises, and the whole focus read fails.
+        free = ctypes.windll.oleaut32.SysFreeString
+        free.argtypes, free.restype = [ctypes.c_void_p], None
+        free(out)
 
 
 def _int(el: int, slot: int) -> int:
