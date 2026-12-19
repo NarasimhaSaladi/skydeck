@@ -1,13 +1,18 @@
 """One request at a time. Only Live constructs an input-injecting backend."""
 
 import asyncio
+import math
 import os
+import re
+import time
 from contextlib import ExitStack, aclosing
 from functools import cache
 from pathlib import Path
 
+from freefall import instant
 from freefall.act.backend import make_input_backend
-from freefall.act.executor import Executor
+from freefall.act.events import OSEvent
+from freefall.act.executor import ExecResult, Executor
 from freefall.act.focus import WinFrontApp
 from freefall.act.interrupt import UserInputMonitor
 from freefall.act.mapping import Mapping
@@ -16,17 +21,25 @@ from freefall.audio.gpu_speech import Model
 from freefall.audio.sources import mic_chunks
 from freefall.audio.vad import EnergyVAD
 from freefall.brain import Brain, BrainConfig
+from freefall.brain.loop import coordinate_space
+from freefall.brain.prompt import system_prompt
 from freefall.capture.backends import MSSBackend
 from freefall.capture.capturer import Capturer
 from freefall.capture.displays import cursor_position, pick_display
 from freefall.capture.ring import FrameRing
 from freefall.clock import SessionClock
 from freefall.decide.deixis import DeixisGrounder
-from freefall.decide.sage import SageDecider
-from freefall.providers._http import aclose_all
+from freefall.commands import quote
+from freefall.providers._http import aclose_all, client
+from freefall.providers.fake import FakeProvider
 from freefall.providers.openai_compatible import OpenAICompatibleProvider
 from freefall.safety import SafetyGate
 from freefall.tasks import TaskStore
+from freefall.ui.overlay import Flight
+
+from . import launcher
+from .judge import Judge
+from .settings import PACE, POINTER, THINKING, Settings
 
 
 def spark_url():
@@ -40,6 +53,56 @@ def spark_url():
 SPARK = spark_url()
 PLANNER = "qwen3.8-flash-next"
 MODES = ("Practice", "Guide", "Find", "Live")
+POINTER_VERBS = {"click", "double", "move", "scroll"}
+PREVIEW_HOLD_S, GUIDE_HOLD_S = 3.5, 6.0
+WARM_EVERY_S = 45.0
+OUTCOMES = {
+    "max_turns": "Ran out of turns before finishing. Raise Turns per task in Settings.",
+    "timeout": "Ran out of time before finishing. Raise Time limit in Settings.",
+    "unverified": "Finished, but the result could not be confirmed on screen.",
+    "stuck": "Stopped: the screen stopped changing.",
+    "stopped": "Stopped.",
+    "error": "Stopped by an error.",
+}
+_warmed: dict[str, float] = {}
+# "can u", "pls", "could u": spoken and typed habits instant.py's English grammar does not know.
+_CASUAL = re.compile(r"^(?:(?:hey|ok|okay|pls|plz|please)[,\s]+)*(?:(?:can|could|will|would)\s+(?:u|you)\s+)?(?:pls\s+|plz\s+)?", re.I)
+
+
+def instant_intent(text, app=None):
+    """The instant command `text` asks for ("open chrome", "scroll down"), or None for the planner."""
+    plain = re.sub(r"\s+(?:pls|plz)[.!]*$", "", _CASUAL.sub("", text.strip()), flags=re.I)
+    return instant.match(plain, platform="windows", app=app, now=time.monotonic())
+
+
+def planner(settings):
+    return OpenAICompatibleProvider(THINKING[settings.thinking], None, SPARK)
+
+
+async def warm(mode="Practice", settings=None):
+    """Open the connection and prime the server's prompt cache before the user presses Run,
+    so the first turn does not pay for either. Sends the system prompt only: no screen, no task."""
+    settings = settings or Settings()
+    guide = mode == "Guide"
+    key = f"{THINKING[settings.thinking]}/{guide}"
+    if not SPARK or mode == "Find" or time.monotonic() - _warmed.get(key, -WARM_EVERY_S) < WARM_EVERY_S:
+        return False
+    _warmed[key] = time.monotonic()
+    provider = planner(settings)
+    prompt = system_prompt(
+        coordinate_space(provider, "auto"), pointer=not guide, guide=guide, platform="windows", open_apps=not guide
+    )
+    body = {
+        "model": provider.model,
+        "max_tokens": 1,
+        "messages": [{"role": "system", "content": prompt}, {"role": "user", "content": "ready"}],
+    }
+    try:
+        await client(SPARK).post(f"{SPARK}/chat/completions", json=body, timeout=20)
+    except Exception:
+        _warmed.pop(key, None)
+        return False
+    return True
 
 
 @cache
@@ -69,23 +132,83 @@ async def dictate(report):
 
 
 class DesktopExecutor(Executor):
-    def __init__(self, *args, mark, **kwargs):
+    """Shows every pointer step before it happens: in Live the real pointer
+    glides to the target along the Drop's arc; in the other modes only the
+    Drop flies there and the user's pointer stays put."""
+
+    def __init__(self, *args, mark, report=None, stage=None, speed=1.0, front=None, **kwargs):
         super().__init__(*args, **kwargs)
         self.mark = mark
+        self.report = report
+        self.stage = stage  # the overlay: fly(x, y, hold, ripple) and ripple(x, y)
+        self.speed = speed
+        self.front = front
+
+    async def glide(self, x, y):
+        sx, sy = cursor_position()
+        d = math.hypot(x - sx, y - sy)
+        if d < 4:
+            return
+        path = Flight.plan((sx, sy), (x, y), time.monotonic(), self.speed)
+        path.duration = min(max(d / 2400, 0.14), 0.45) / self.speed
+        while not path.finished(time.monotonic()) and not self.killswitch.stopped:
+            self.backend.post(OSEvent("mouse_move", *path.point(time.monotonic())))
+            await asyncio.sleep(0.008)
+
+    async def open(self, cmd):
+        res = ExecResult(cmd)
+        before = self.front.front_pid() if self.front else None
+        try:
+            name = await asyncio.to_thread(launcher.open_name, cmd.args["text"])
+        except (ValueError, OSError) as exc:
+            res.error = str(exc)
+            return res
+        # The window takes a moment; the next turn must see it, not the old screen.
+        for _ in range(40):
+            if self.killswitch.stopped or (self.front and self.front.front_pid() not in (None, before)):
+                break
+            await asyncio.sleep(0.1)
+        await asyncio.sleep(0.4)
+        pid = self.front.front_pid() if self.front else None
+        res.opened_app = (self.front.app_name(pid) if pid else None) or str(name)
+        res.posted_t = self.clock.now()
+        res.injected = True
+        return res
 
     async def execute(self, cmd, frame):
-        if cmd.verb == "point_at" and frame and not self.killswitch.stopped:
-            x, y = Mapping.for_frame(frame).to_global(cmd.args["x"], cmd.args["y"])
-            self.mark(round(x), round(y))
+        if cmd.verb == "open" and self.live:
+            return await self.open(cmd)
+        shown = cmd.verb in POINTER_VERBS or cmd.verb == "point_at"
+        if not shown or not frame or self.killswitch.stopped:
+            return await super().execute(cmd, frame)
+        x, y = Mapping.for_frame(frame).to_global(cmd.args["x"], cmd.args["y"])
+        if self.live and cmd.verb != "point_at":
+            await self.glide(x, y)
+            res = await super().execute(cmd, frame)
+            if self.stage and cmd.verb in {"click", "double"} and not res.error:
+                self.stage.ripple(x, y)
+            return res
+        if self.stage and cmd.verb not in {"scroll", "move"}:  # those act where the pointer already is
+            hold = GUIDE_HOLD_S if cmd.verb == "point_at" else PREVIEW_HOLD_S
+            await asyncio.sleep(min(1.5, self.stage.fly(x, y, hold)))
+        self.mark(round(x), round(y))
+        if cmd.verb != "point_at" and self.report:
+            self.report(f"preview -> {cmd.verb} at ({x:.0f}, {y:.0f})")
         return await super().execute(cmd, frame)
 
 
-async def run(text, mode, stop, report, confirm, mark):
+async def run(text, mode, stop, report, confirm, mark, *, stage=None, settings=None, keep_alive=False):
+    """One request. `stage` is the overlay (fly, ripple); `keep_alive` leaves the
+    HTTP connections open for the next request on the same event loop."""
     if mode not in MODES or not text.strip():
         raise ValueError("Choose a mode and enter a task.")
     if not SPARK:
         raise ValueError("Set SKYDECK_SPARK_URL to your trusted Spark API base URL ending in /v1.")
+    settings = settings or Settings()
     live = mode == "Live"
+    speed = POINTER[settings.pointer_speed]
+    if stage:
+        stage.speed = speed
     clock = SessionClock()
     ring = FrameRing()
     loop = asyncio.get_running_loop()
@@ -115,34 +238,68 @@ async def run(text, mode, stop, report, confirm, mark):
                 if point is None:
                     return "Not found on the primary display."
                 x, y = Mapping.for_frame(frame).to_global(*point)
+                if stage:
+                    await asyncio.sleep(min(1.5, stage.fly(x, y, PREVIEW_HOLD_S)))
                 mark(round(x), round(y))
                 return f"Marked ({x:.0f}, {y:.0f}) on the primary display. No click sent."
 
-            sage = SageDecider(base_url=SPARK)
-            executor = DesktopExecutor(make_input_backend(live), clock, stop, live=live, mark=mark)
+            sage = Judge(SPARK, PLANNER)
+            front = WinFrontApp()
+            executor = DesktopExecutor(
+                make_input_backend(live), clock, stop, live=live, mark=mark, report=report, stage=stage,
+                speed=speed, front=front,
+            )  # fmt: skip
             tasks = TaskStore()
             stack.callback(tasks.close)
+            # "open chrome", "scroll down", "press ctrl+s": no planner call. The lines still pass the
+            # safety gate and the mode, exactly like lines the planner wrote.
+            lines = None
+            if settings.instant and mode != "Guide":
+                pid = front.front_pid() if front else None
+                intent = instant_intent(text, front.bundle_id(pid) if pid else None)
+                if intent is not None:
+                    frame = await ring.wait_first()
+                    if not frame:
+                        raise RuntimeError("No screen available")
+                    try:
+                        at = Mapping.for_frame(frame).to_shot(*cursor_position())
+                        lines = instant.plan(intent, frame.width, frame.height, at)
+                    except instant.InstantError as exc:
+                        raise ValueError(str(exc)) from None
+                    report("instant: " + "; ".join(lines))
+            script = "\n".join([*lines, "done " + quote("Done: " + text.strip()[:80])]) + "\n" if lines else None
+            spoken = []
+
+            def tell(line):
+                # Guide answers arrive as `answer "..."` lines; keep them for the timeline.
+                if said := re.match(r'cmd \S+\s+(?:answer|say)\s+"(.*)"\s*$', line, re.S):
+                    spoken.append(said.group(1).replace('\\"', '"'))
+                report(line)
+
             brain = Brain(
-                provider=OpenAICompatibleProvider(PLANNER, None, SPARK),
+                provider=FakeProvider("instant", script=script) if script else planner(settings),
                 decider=sage,
                 ring=ring,
                 executor=executor,
                 killswitch=stop,
                 clock=clock,
-                gate=SafetyGate(sage, confirm=confirm, live=live, confirmations=True),
+                gate=SafetyGate(sage, confirm=confirm, live=live, confirmations=settings.confirm_risky),
                 tasks=tasks,
-                printer=report,
+                printer=tell,
                 cursor=cursor_position,
                 pointer=None if mode == "Guide" else DeixisGrounder(SPARK),
-                front_app=WinFrontApp() if live else None,
+                front_app=front if live else None,
                 focus_reader=focused_element if live else None,
                 config=BrainConfig(
                     dry_run=not live,
                     guide=mode == "Guide",
                     show_events=False,
                     platform="windows",
-                    verify_done=live,
-                    max_turns=1 if mode == "Practice" else 6,
+                    open_apps=mode != "Guide",
+                    verify_done=live and settings.verify_done and not script,
+                    max_turns=1 if mode == "Practice" or script else settings.max_turns,
+                    max_seconds=float(settings.max_seconds),
+                    app_response_timeout_s=PACE[settings.pace],
                 ),
             )
             brain.note_task_id = tasks.add(text, activate=True).id
@@ -160,12 +317,19 @@ async def run(text, mode, stop, report, confirm, mark):
             stack.callback(executor.release_all)
             result = await brain.run(text)
             report("result: " + result.status)
+            if script and result.status == "done":
+                return "Done instantly, without the planner." if live else "Preview only. Use Live to run it."
             if mode == "Practice" and brain._acted_in_task and result.status in {"done", "max_turns"}:
-                return "Preview only. No clicks or keys were sent."
-            answer = "\n".join(dict.fromkeys(brain.said)) or result.summary
+                return (
+                    "Preview of the first step only (marked on screen). No clicks or keys were sent.\n"
+                    "Later steps depend on the screen changing, so use Live to run the whole task."
+                )
+            answer = "\n".join(dict.fromkeys([*brain.said, *spoken])) or result.summary
             if result.error:
                 answer = f"{answer}\n{result.error}".strip()
-            label = "Practice only - no input sent" if mode == "Practice" else mode
-            return f"{label} / {result.status}\n{answer}"
+            if result.status in {"done", "asked"}:
+                return answer or "Done."
+            return f"{OUTCOMES.get(result.status, result.status.capitalize())}\n{answer}".strip()
     finally:
-        await aclose_all()
+        if not keep_alive:
+            await aclose_all()

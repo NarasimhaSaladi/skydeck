@@ -136,6 +136,15 @@ OPEN_COMMAND_LINE = (
     "copy X Y W H              (copy that part of the screenshot to the clipboard as a picture; paste it with press cmd+v)\n"
 )
 
+# A Windows client that launches Start apps itself (Skydeck): one line instead
+# of win, typing the name and return over several turns.
+_WINDOWS_START_LINE = "- Press win to open Start, ctrl+l for the browser address bar, ctrl+t for a new tab and alt+tab to switch apps."
+_WINDOWS_OPEN_LINES = """- To open an app, a folder or a web address, write open "Name" (open "Chrome", open "Notepad", open "Downloads", open "https://example.com"). It is one step and much faster than the Start menu. Only if open reports no such app, press win, type the name and press return.
+- Use ctrl+l for the browser address bar, ctrl+t for a new tab and alt+tab to switch apps."""
+WINDOWS_OPEN_COMMAND_LINE = (
+    'open "Name"               (open an app, one of the user\'s folders or an https link: open "Chrome")\n'
+)
+
 # Background mode acts inside one app at a time without the user's focus or
 # pointer. Said every turn, because a model's habit is Spotlight first.
 BACKGROUND_HINT = (
@@ -268,6 +277,7 @@ def system_prompt(
     app_client: bool = False,
     draw: bool = True,
     draw_visible: bool = False,
+    open_apps: bool = False,
 ) -> str:
     """The planner prompt in the coordinate space the model writes.
 
@@ -292,6 +302,10 @@ def system_prompt(
     if app_client and not guide and platform == "macos":
         prompt = prompt.replace(_MAC_SPOTLIGHT_LINE, _MAC_OPEN_LINES).replace(
             "wait MS ", OPEN_COMMAND_LINE + "wait MS ", 1
+        )
+    if open_apps and not guide and platform == "windows":
+        prompt = prompt.replace(_WINDOWS_START_LINE, _WINDOWS_OPEN_LINES).replace(
+            "wait MS ", WINDOWS_OPEN_COMMAND_LINE + "wait MS ", 1
         )
     if not draw:
         prompt = prompt.replace(DRAW_SECTION, "")
