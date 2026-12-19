@@ -4,6 +4,7 @@ import asyncio
 import math
 import os
 import re
+import threading
 import time
 from contextlib import ExitStack, aclosing
 from functools import cache
@@ -56,6 +57,7 @@ MODES = ("Practice", "Guide", "Find", "Live")
 POINTER_VERBS = {"click", "double", "move", "scroll"}
 PREVIEW_HOLD_S, GUIDE_HOLD_S = 3.5, 6.0
 WARM_EVERY_S = 45.0
+PARTIAL_EVERY_S = 0.6  # how often dictation re-reads what has been said so far
 OUTCOMES = {
     "max_turns": "Ran out of turns before finishing. Raise Turns per task in Settings.",
     "timeout": "Ran out of time before finishing. Raise Time limit in Settings.",
@@ -107,30 +109,65 @@ async def warm(mode="Practice", settings=None):
     return True
 
 
+_whisper_lock = threading.Lock()
+
+
 @cache
-def whisper():
+def _load_whisper():
     return Model("faster-whisper:turbo")
 
 
-async def listen(report):
+def whisper():
+    with _whisper_lock:  # a startup preload and the first mic press must not load it twice
+        return _load_whisper()
+
+
+async def dictate(report, partial=None):
+    """Listen for one utterance and transcribe it locally. While the user is
+    still speaking, `partial(text)` gets a fresh transcript of everything said
+    so far about every PARTIAL_EVERY_S; the final pass runs once speech ends."""
+    loading = asyncio.create_task(asyncio.to_thread(whisper))  # load while the mic opens
     vad = EnergyVAD(calibrate_ms=300)
+    heard, guess, last, final = "", None, 0.0, None
+
+    async def transcribe(pcm, rate):
+        nonlocal heard
+        text = await asyncio.to_thread(lambda: whisper().transcribe(pcm, rate))
+        if text and final is None:
+            heard = text
+            partial(text)
+
     report("Opening microphone")
-    async with asyncio.timeout(30), aclosing(mic_chunks()) as chunks:
-        report("Listening")
-        async for pcm, rate in chunks:
-            for event in vad.feed(pcm, emit_speech=False):
-                if event.kind == "end":
-                    return event.pcm, rate
-    raise RuntimeError("No speech detected")
-
-
-async def dictate(report):
-    pcm, rate = await listen(report)
+    try:
+        async with asyncio.timeout(30), aclosing(mic_chunks()) as chunks:
+            report("Listening")
+            async for pcm, rate in chunks:
+                for event in vad.feed(pcm, emit_speech=False):
+                    if event.kind == "start":
+                        report("Hearing you")
+                    elif event.kind == "end":
+                        final = event.pcm
+                if final is not None:
+                    break
+                now = time.monotonic()
+                # One Whisper call at a time: a partial that is still running is never queued behind.
+                if (
+                    partial and loading.done() and (guess is None or guess.done())
+                    and now - last >= PARTIAL_EVERY_S and len(vad.utterance()) >= rate // 2
+                ):  # fmt: skip
+                    last = now
+                    guess = asyncio.create_task(transcribe(vad.utterance(), rate))
+    finally:
+        if guess is not None:
+            await asyncio.gather(guess, return_exceptions=True)
+    if final is None:
+        raise RuntimeError("No speech detected")
+    await loading
     report("Transcribing locally")
-    text = await asyncio.to_thread(lambda: whisper().transcribe(pcm, rate))
-    if not text:
+    text = await asyncio.to_thread(lambda: whisper().transcribe(final, rate))
+    if not (text or heard):
         raise ValueError("No clear speech detected. Try again.")
-    return text
+    return text or heard
 
 
 class DesktopExecutor(Executor):

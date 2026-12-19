@@ -115,6 +115,8 @@ class Deck:
         root.attributes("-topmost", True)
         self.events = queue.SimpleQueue()
         self.runner = Runner()
+        # Load Whisper now (a few seconds, once) so the first mic press starts transcribing at once.
+        threading.Thread(target=self.preload_speech, name="whisper-load", daemon=True).start()
         self.busy = self.closing = self.voice = False
         self.hotkey = hotkey
         self.job = self.snip = self.hud = self.kill = None
@@ -407,6 +409,13 @@ class Deck:
             prefs.save(self.settings, self.file)
         self.warm()
 
+    @staticmethod
+    def preload_speech():
+        try:
+            engine.whisper()
+        except Exception:
+            pass  # the mic reports the real error when it is pressed
+
     def warm(self):
         self.runner.submit(engine.warm(self.mode, self.settings))
 
@@ -510,7 +519,9 @@ class Deck:
         if self.kill.stopped:
             raise asyncio.CancelledError
         if self.voice:
-            return await engine.dictate(lambda state: self.send("status", state))
+            return await engine.dictate(
+                lambda state: self.send("status", state), lambda text: self.send("partial", text)
+            )
         await asyncio.sleep(0.22)  # allow DWM to remove the bar before capturing
         if self.overlay and (self.overlay.error or not self.overlay.excluded_from_capture):
             raise RuntimeError(self.overlay.error or "Windows cannot exclude the overlay from capture.")
@@ -626,6 +637,9 @@ class Deck:
                 self.stop() if self.busy else self.show()
             elif kind == "status":
                 self.lit(value)
+            elif kind == "partial":
+                if self.busy and self.voice:
+                    self.text.set(value)
             elif kind == "step":
                 if self.hud:
                     self.hud.step(value)

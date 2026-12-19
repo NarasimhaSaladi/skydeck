@@ -179,6 +179,28 @@ def test_live_element_press_clicks_the_live_centre_or_reports_stale(monkeypatch)
     assert len(downs) == 1 and abs(downs[0][0] - 300) <= 2 and abs(downs[0][1] - 500) <= 2
 
 
+def test_dictation_streams_partials_while_speaking_then_returns_the_final(monkeypatch):
+    import array
+
+    def chunk(level):
+        return array.array("h", [level if i % 2 else -level for i in range(320)]).tobytes()  # 20 ms at 16 kHz
+
+    async def mic():
+        for c in [chunk(20)] * 20 + [chunk(8000)] * 75 + [chunk(20)] * 40:
+            await asyncio.sleep(0.005)
+            yield c, 16000
+
+    calls = []
+    fake = Mock(transcribe=lambda pcm, rate: calls.append(len(pcm)) or f"words {len(pcm) // 32000}")
+    monkeypatch.setattr(engine, "mic_chunks", mic)
+    monkeypatch.setattr(engine, "whisper", lambda: fake)
+    monkeypatch.setattr(engine, "PARTIAL_EVERY_S", 0.0)
+    partials = []
+    text = asyncio.run(engine.dictate(Mock(), partials.append))
+    assert len(partials) >= 3 and calls == sorted(calls)  # each partial covers more speech than the last
+    assert text == f"words {calls[-1] // 32000}" and calls[-1] > calls[-2]
+
+
 def test_settings_never_remember_live_and_stay_in_range(tmp_path):
     from skydeck import settings
 
