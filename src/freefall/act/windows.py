@@ -11,7 +11,7 @@ import time
 from ctypes import wintypes
 
 from .._win32 import OUR_TAG, ensure_dpi_aware
-from .events import OSEvent
+from .events import SCROLL_PX_PER_LINE, OSEvent
 
 INPUT_MOUSE = 0
 INPUT_KEYBOARD = 1
@@ -33,6 +33,17 @@ KEYEVENTF_KEYUP = 0x0002
 KEYEVENTF_UNICODE = 0x0004
 
 WHEEL_DELTA = 120
+# One wheel notch moves about this many pixels (three text lines; 100 px in browsers).
+SCROLL_PX_PER_NOTCH = 100
+
+
+def _wheel(lines: int) -> int:
+    """Wheel data for a scroll of `lines` line units (events.SCROLL_PX_PER_LINE pixels each).
+    A line unit is not a notch: a notch moves about 2.5 of them. Whole notches, at least
+    one, because some apps drop a partial notch."""
+    notches = max(1, round(abs(lines) * SCROLL_PX_PER_LINE / SCROLL_PX_PER_NOTCH))
+    return notches * WHEEL_DELTA if lines > 0 else -notches * WHEEL_DELTA
+
 
 SM_XVIRTUALSCREEN = 76
 SM_YVIRTUALSCREEN = 77
@@ -251,9 +262,9 @@ class WindowsBackend:
                 # = down (Windows wheel negative = down), horizontal positive =
                 # left (Windows HWHEEL positive = right).
                 if e.dy:
-                    inputs.append(_mouse_input(MOUSEEVENTF_WHEEL, data=e.dy * WHEEL_DELTA))
+                    inputs.append(_mouse_input(MOUSEEVENTF_WHEEL, data=_wheel(e.dy)))
                 if e.dx:
-                    inputs.append(_mouse_input(MOUSEEVENTF_HWHEEL, data=-e.dx * WHEEL_DELTA))
+                    inputs.append(_mouse_input(MOUSEEVENTF_HWHEEL, data=-_wheel(e.dx)))
             self._dispatch(inputs)
             return
         if e.kind in {"key_down", "key_up"}:

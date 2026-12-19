@@ -19,6 +19,7 @@ from freefall.ui.overlay import Overlay
 
 from . import engine, launcher, windows
 from . import settings as prefs
+from .journal import Journal
 from .settings import PACE, POINTER, THINKING
 
 BG, CARD, FIELD, EDGE, RAISED = "#17181d", "#1d1f26", "#111318", "#2a2d36", "#2c2f39"
@@ -140,7 +141,11 @@ class Deck:
         self.busy = self.closing = self.live_ok = self.partial = False
         self.hotkey = hotkey
         self.job = self.snip = self.pill = self.kill = None
-        self.ears = self.brain = self.queued = self.pending = self.listening = None  # hands-free: the listener's stop flag, the running Brain, the next request, early final words, the listener job
+        self.ears = self.brain = self.pending = self.listening = None  # hands-free: the listener's stop flag, the running Brain, early final words, the listener job
+        self.queue = []  # spoken requests waiting for the running task, oldest first
+        self.forming = None  # a request heard mid-sentence while a task runs; its final words follow
+        self.recall = []  # (when, mode, request, result) of finished tasks, for follow-ups
+        self.log = Journal((file or prefs.path()).parent / "logs")
         self.overlay = None
         self.history = []
         self.steps = []
@@ -513,11 +518,16 @@ class Deck:
             if not self.allow_live("It will act on what you say until you turn the microphone off."):
                 return
         self.live_ok = self.mode == "Live"
+        self.log.write("mic", on=True, mode=self.mode)
         stop = self.ears = threading.Event()
         self.mic.config(image=self.icon("mic", CUTAWAY, 34))
         self.help.set("Listening  \u00b7  say a task, or \u201cstop\u201d")
 
         def event(ev):
+            self.log.write(
+                "voice", event=ev.kind, text=ev.text, p=ev.probability,
+                stt_ms=ev.stt_ms and round(ev.stt_ms), judge_ms=ev.decide_ms and round(ev.decide_ms),
+            )  # fmt: skip
             if self.overlay:
                 if ev.kind == "start":
                     self.overlay.speech(True)
@@ -552,7 +562,9 @@ class Deck:
             self.ears.set()
         if self.listening:
             self.listening.cancel()  # do not wait for the next mic chunk to notice
-        self.ears = self.queued = self.listening = None
+        self.ears = self.listening = self.forming = None
+        self.queue.clear()
+        self.log.write("mic", on=False, error=error and str(error))
         self.live_ok = False
         self.mic.config(image=self.icon("mic", CANOPY, 34))
         self.help.set("Ctrl + Shift + Space shows or stops")
@@ -564,11 +576,14 @@ class Deck:
             self.pill.refresh(error and f"Microphone stopped: {error}")
 
     def asked(self, text, partial):
-        """A spoken request: it runs at once, or after the task that is running now."""
+        """A spoken request. With no task running it starts at once. During a task it is
+        routed once its final words are in (`partial`: they follow as a refine)."""
+        self.log.write("ask", text=text, partial=partial, busy=self.busy)
         if self.busy:
-            self.queued = text
-            if self.pill:
-                self.pill.heard("next", text)
+            if partial:
+                self.forming = text
+            else:
+                self.route(text)
             return
         if self.mode == "Live" and not self.live_ok:
             self.show()
@@ -578,10 +593,31 @@ class Deck:
         self.text.set(text)
         self.start(partial)
 
+    def route(self, text):
+        """Speech during a task: the judge says whether it is about that task (steer it now)
+        or a separate request (next in line). Unjudged speech waits its turn."""
+        self.forming = None
+        if self.brain is None or self.mode != "Live":  # a preview or an instant command is over in a moment
+            self.enqueue(text)
+            return
+        task = self.job
+        job = self.runner.submit(engine.changes_task(self.request, text))
+        job.add_done_callback(
+            lambda f: self.send("routed", (task, text, None if f.cancelled() or f.exception() else f.result()))
+        )
+
+    def enqueue(self, text):
+        self.queue.append(text)
+        self.log.write("queue", text=text, waiting=len(self.queue))
+        if self.pill:
+            more = f"  (+{len(self.queue) - 1} more)" if len(self.queue) > 1 else ""
+            self.pill.heard("next", self.queue[0] + more)
+
     # --- one request -------------------------------------------------------------
 
     def stop(self):
-        self.queued = None  # stopping cancels what was waiting too
+        self.queue.clear()  # stopping cancels what was waiting too
+        self.forming = None
         if not self.kill:
             return
         self.kill.trigger("Stopped by user")
@@ -608,6 +644,7 @@ class Deck:
         self.partial = partial
         self.brain = self.pending = None
         self.steps = []
+        self.log.write("task", text=self.request, mode=self.mode, partial=partial)
         self.entry.config(state="disabled")
         self.go.config(text="Stop")
         self.lit("Working")
@@ -653,6 +690,10 @@ class Deck:
             keep_alive=True,
             partial=self.partial,
             on_brain=self.bind,
+            earlier=[
+                (q, a) for at, mode, q, a in self.recall
+                if mode == self.mode and time.monotonic() - at <= engine.EARLIER_TTL_S
+            ],  # fmt: skip
         )
 
     async def approve(self, cmd, verdict):
@@ -673,6 +714,7 @@ class Deck:
 
     def report(self, line):
         """Every engine line, on the worker loop: feed the companion and the step list."""
+        self.log.write("line", text=line)
         if self.overlay:
             self.overlay.line(line)
         step = None
@@ -699,6 +741,10 @@ class Deck:
         self.entry.config(state="normal")
         self.go.config(text="Run")
         elapsed = time.monotonic() - self.started
+        self.log.write("result", text=result, error=bool(error), seconds=round(elapsed, 1), request=self.request)
+        if self.request:
+            self.recall.append((time.monotonic(), self.mode, self.request, ("Did not finish: " if error else "") + result))
+            del self.recall[: -engine.EARLIER_KEPT]
         self.lit("Stopped" if error else "Ready", CUTAWAY if error else LANDED)
         ends = [s[1] for s in self.steps[1:]] + [self.started + elapsed]
         steps = [(text, end - at, note) for (text, at, note), end in zip(self.steps, ends)]
@@ -715,9 +761,11 @@ class Deck:
             self.perch().done(result, error)
         except RuntimeError:  # no pill (it cannot hide from capture): fall back to the bar
             self.show()
-        if self.queued:
-            text, self.queued = self.queued, None
-            self.asked(text, False)
+        if self.queue:
+            self.asked(self.queue.pop(0), False)
+        elif self.forming:  # heard mid-sentence while the task ran: its final words still refine it
+            text, self.forming = self.forming, None
+            self.asked(text, True)
 
     def timeline(self):
         feed = self.feed
@@ -758,10 +806,11 @@ class Deck:
                 if self.ears:
                     self.asked(*value)
             elif kind == "refine":
-                # The final words belong to the latest ask: a waiting request, else the task
-                # that started from a partial transcript (once).
-                if self.queued:
-                    self.queued = value
+                # The final words belong to the latest ask: one heard during a task (now it can
+                # be routed), else the task that started from a partial transcript (once).
+                self.log.write("refine", text=value)
+                if self.forming is not None:
+                    self.route(value)
                 elif self.busy and self.partial:
                     self.partial = False
                     self.request = value
@@ -777,8 +826,24 @@ class Deck:
                     if self.pending:
                         self.runner.loop.call_soon_threadsafe(value.add_utterance, self.pending)
                 self.pending = None
+            elif kind == "routed":
+                task, text, p = value
+                self.log.write("routed", text=text, changes_task=p, busy=self.busy)
+                if not self.ears:
+                    pass  # the microphone went off: nothing spoken still counts
+                elif self.busy and task is self.job and self.brain and p is not None and p >= 0.5:
+                    self.runner.loop.call_soon_threadsafe(engine.steer, self.brain, text)
+                    self.request = f"{self.request}  \u00b7  then: {text}"
+                    if self.pill:
+                        self.pill.heard("change", text)
+                elif self.busy:
+                    self.enqueue(text)
+                else:  # the task ended while the judge thought
+                    self.asked(text, False)
             elif kind == "halt":
-                self.queued = None
+                self.log.write("halt")
+                self.queue.clear()
+                self.forming = None
                 if self.busy:
                     self.stop()
             elif kind == "deaf":
@@ -973,6 +1038,9 @@ class Pill(Floating):
             self.clear_at = time.monotonic() + 2.0
         elif kind == "next":
             self.say(f"Next: {text}", INK2)
+        elif kind == "change":
+            self.say(f"Changing course: {text}", INK)
+            self.clear_at = time.monotonic() + 4.0
         elif kind == "stt_error":
             self.say(f"Could not transcribe ({text})", CUTAWAY)
             self.clear_at = time.monotonic() + 3.0

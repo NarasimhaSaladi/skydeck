@@ -137,13 +137,14 @@ def test_scroll_directions_and_wheel_units(backend):
     from freefall.act.events import OSEvent
 
     b, sent = backend
-    b.post(OSEvent("scroll", 10, 20, dx=-2, dy=-3))  # CG: dy -3 = down, dx -2 = right
+    b.post(OSEvent("scroll", 10, 20, dx=-2, dy=-9))  # CG: dy -9 = down, dx -2 = right
     inputs = sent[-1]
     assert inputs[0].mi.dwFlags & W.MOUSEEVENTF_MOVE
     wheels = [i for i in inputs if i.mi.dwFlags in {W.MOUSEEVENTF_WHEEL, W.MOUSEEVENTF_HWHEEL}]
     assert [i.mi.dwFlags for i in wheels] == [W.MOUSEEVENTF_WHEEL, W.MOUSEEVENTF_HWHEEL]
-    assert signed32(wheels[0].mi.mouseData) == -360  # 3 lines down
-    assert signed32(wheels[1].mi.mouseData) == 240  # 2 lines right
+    # A line is 40 px and a notch about 100 px: 360 px down is 4 notches, not 9.
+    assert signed32(wheels[0].mi.mouseData) == -480
+    assert signed32(wheels[1].mi.mouseData) == 120  # 80 px right: one whole notch, never none
 
 
 def test_key_events_use_virtual_keys_scan_codes_and_tags(backend):
