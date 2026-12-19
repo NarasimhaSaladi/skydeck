@@ -21,6 +21,7 @@ class Settings:
     countdown: int = 30  # seconds a confirmation waits before it counts as no
     verify_done: bool = True
     instant: bool = True  # "open chrome", "scroll down" run without the planner
+    elements: bool = True  # the planner sees the app's controls by name (UI Automation)
     show_buddy: bool = True
     mode: str = "Practice"
 

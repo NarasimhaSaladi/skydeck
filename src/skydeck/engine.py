@@ -29,7 +29,7 @@ from freefall.capture.displays import cursor_position, pick_display
 from freefall.capture.ring import FrameRing
 from freefall.clock import SessionClock
 from freefall.decide.deixis import DeixisGrounder
-from freefall.commands import quote
+from freefall.commands import ELEMENT_VERBS, Command, element_describe, quote
 from freefall.providers._http import aclose_all, client
 from freefall.providers.fake import FakeProvider
 from freefall.providers.openai_compatible import OpenAICompatibleProvider
@@ -37,7 +37,7 @@ from freefall.safety import SafetyGate
 from freefall.tasks import TaskStore
 from freefall.ui.overlay import Flight
 
-from . import launcher
+from . import launcher, uia
 from .judge import Judge
 from .settings import PACE, POINTER, THINKING, Settings
 
@@ -89,9 +89,11 @@ async def warm(mode="Practice", settings=None):
         return False
     _warmed[key] = time.monotonic()
     provider = planner(settings)
+    # Most turns carry an element table, so warm the prompt that includes the element commands.
     prompt = system_prompt(
-        coordinate_space(provider, "auto"), pointer=not guide, guide=guide, platform="windows", open_apps=not guide
-    )
+        coordinate_space(provider, "auto"), pointer=not guide, elements=True, guide=guide, platform="windows",
+        open_apps=not guide,
+    )  # fmt: skip
     body = {
         "model": provider.model,
         "max_tokens": 1,
@@ -136,13 +138,14 @@ class DesktopExecutor(Executor):
     glides to the target along the Drop's arc; in the other modes only the
     Drop flies there and the user's pointer stays put."""
 
-    def __init__(self, *args, mark, report=None, stage=None, speed=1.0, front=None, **kwargs):
+    def __init__(self, *args, mark, report=None, stage=None, speed=1.0, front=None, elements=None, **kwargs):
         super().__init__(*args, **kwargs)
         self.mark = mark
         self.report = report
         self.stage = stage  # the overlay: fly(x, y, hold, ripple) and ripple(x, y)
         self.speed = speed
         self.front = front
+        self.elements = elements  # uia.UiaStore: the table the planner saw, and its live controls
 
     async def glide(self, x, y):
         sx, sy = cursor_position()
@@ -175,7 +178,64 @@ class DesktopExecutor(Executor):
         res.injected = True
         return res
 
+    async def element(self, cmd, frame):
+        """`press #N`, `type #N "text"`, `focus #N` and Guide's `point #N`.
+        Previews fly to the element; Live re-reads it, then clicks its live
+        centre or sets the text through UI Automation."""
+        res = ExecResult(cmd)
+        el = cmd.args["element"]
+        what = element_describe(el)
+        fx, fy = el["x"] + el["w"] // 2, el["y"] + el["h"] // 2
+        if not self.live or cmd.verb == "el_point":
+            x, y = Mapping.for_frame(frame).to_global(fx, fy)
+            if self.stage:
+                hold = GUIDE_HOLD_S if cmd.verb == "el_point" else PREVIEW_HOLD_S
+                await asyncio.sleep(min(1.5, self.stage.fly(x, y, hold)))
+            self.mark(round(x), round(y))
+            if cmd.verb != "el_point" and self.report:
+                self.report(f"preview -> {cmd.as_written} ({what}) at ({x:.0f}, {y:.0f})")
+            res.posted_t = self.clock.now()
+            return res
+        if self.elements is None:
+            res.error = "element commands need an element table"
+            return res
+        try:
+            x, y = await self.elements.call(lambda: uia.locate(self.elements, cmd), timeout=2.0)
+        except LookupError as exc:
+            res.error = str(exc)
+            return res
+        except Exception:
+            res.error = f"stale_target: #{cmd.args['el']} could not be read"
+            return res
+        if cmd.verb in {"el_type", "el_focus"}:
+            try:
+                how = await self.elements.call(lambda: uia.act(self.elements, cmd), timeout=3.0)
+            except Exception as exc:
+                res.error = f"{cmd.as_written} failed: {exc}"
+                return res
+            if how:
+                if self.stage:
+                    self.stage.ripple(x, y)
+                res.posted_t = self.clock.now()
+                res.injected = True
+                return res
+        # A press, or a field without a text pattern: click the control where it is now.
+        at = Mapping.for_frame(frame).to_shot(x, y)
+        if at is None:
+            res.error = f"stale_target: #{cmd.args['el']} is off the screen"
+            return res
+        click = await self.execute(Command("click", {"x": at[0], "y": at[1], "button": "left", "count": 1}, cmd.raw), frame)
+        if click.error or cmd.verb != "el_type":
+            click.command = cmd
+            return click
+        typed = await super().execute(Command("type", {"text": cmd.args["text"]}, cmd.raw), frame)
+        typed.command = cmd
+        typed.events = click.events + typed.events
+        return typed
+
     async def execute(self, cmd, frame):
+        if (cmd.verb in ELEMENT_VERBS or cmd.verb == "el_point") and frame is not None:
+            return await self.element(cmd, frame)
         if cmd.verb == "open" and self.live:
             return await self.open(cmd)
         shown = cmd.verb in POINTER_VERBS or cmd.verb == "point_at"
@@ -221,9 +281,10 @@ async def run(text, mode, stop, report, confirm, mark, *, stage=None, settings=N
     try:
         with ExitStack() as stack:
             report("task: " + text)
+            display = pick_display(1)
             capture = Capturer(
                 MSSBackend(),
-                pick_display(1),
+                display,
                 clock,
                 ring,
                 on_capture_lost=lambda: abort("Screen capture lost"),
@@ -245,9 +306,11 @@ async def run(text, mode, stop, report, confirm, mark, *, stage=None, settings=N
 
             sage = Judge(SPARK, PLANNER)
             front = WinFrontApp()
+            # The app's controls by name (UI Automation), so the planner presses #N instead of guessing pixels.
+            elements = uia.UiaStore(display) if settings.elements else None
             executor = DesktopExecutor(
                 make_input_backend(live), clock, stop, live=live, mark=mark, report=report, stage=stage,
-                speed=speed, front=front,
+                speed=speed, front=front, elements=elements,
             )  # fmt: skip
             tasks = TaskStore()
             stack.callback(tasks.close)
@@ -289,6 +352,7 @@ async def run(text, mode, stop, report, confirm, mark, *, stage=None, settings=N
                 cursor=cursor_position,
                 pointer=None if mode == "Guide" else DeixisGrounder(SPARK),
                 front_app=front if live else None,
+                elements=None if script else elements,
                 focus_reader=focused_element if live else None,
                 config=BrainConfig(
                     dry_run=not live,

@@ -129,6 +129,56 @@ def test_live_pointer_glides_to_the_target_and_open_reports_a_miss(monkeypatch):
     assert "no app named" in res.error and not res.injected
 
 
+def _element_setup(monkeypatch, live):
+    from freefall.clock import SessionClock
+    from freefall.commands import parse_line
+    from freefall.elements import parse_table
+    from freefall.types import Frame
+    from skydeck import uia
+
+    display = DisplayGeometry(1, 0, 0, 1600, 960, 1)
+    frame = Frame(b"", 800, 480, 0.0, seq=3, display=display)
+    payload = {"table": "uia1", "frame_seq": 3, "frame": [800, 480],
+               "elements": [{"n": 1, "role": "button", "title": "Save", "x": 100, "y": 200, "w": 40, "h": 20}]}  # fmt: skip
+    store = uia.UiaStore(display)
+    store.put(parse_table(payload))
+
+    async def call(fn, timeout=None):
+        return fn()
+
+    store.call = call
+    moves = []
+    backend = Mock(post=lambda e: moves.append((e.kind, e.x, e.y)))
+    monkeypatch.setattr(engine, "cursor_position", lambda: (0.0, 0.0))
+    mark, report = Mock(), Mock()
+    ex = engine.DesktopExecutor(backend, SessionClock(), KillSwitch(), live=live, mark=mark, report=report,
+                                speed=1.6, elements=store)  # fmt: skip
+    cmd = parse_line("press #1", width=800, height=480, elements=store.latest)
+    return ex, cmd, frame, moves, mark, report, uia
+
+
+def test_element_press_previews_at_the_element_without_input(monkeypatch):
+    ex, cmd, frame, moves, mark, report, _ = _element_setup(monkeypatch, live=False)
+    assert cmd.verb == "el_press"
+    res = asyncio.run(ex.execute(cmd, frame))
+    assert not res.error and not res.injected and moves == []
+    mark.assert_called_once_with(241, 421)  # centre (120, 210) at 2x, plus half a pixel
+    assert "press #1" in report.call_args.args[0]
+
+
+def test_live_element_press_clicks_the_live_centre_or_reports_stale(monkeypatch):
+    ex, cmd, frame, moves, _, _, uia = _element_setup(monkeypatch, live=True)
+    monkeypatch.setattr(uia, "locate", Mock(side_effect=LookupError("stale_target: #1 changed")))
+    res = asyncio.run(ex.execute(cmd, frame))
+    assert res.error.startswith("stale_target") and moves == []
+
+    monkeypatch.setattr(uia, "locate", Mock(return_value=(300.0, 500.0)))
+    res = asyncio.run(ex.execute(cmd, frame))
+    assert not res.error and res.command is cmd
+    downs = [(x, y) for kind, x, y in moves if kind == "mouse_down"]
+    assert len(downs) == 1 and abs(downs[0][0] - 300) <= 2 and abs(downs[0][1] - 500) <= 2
+
+
 def test_settings_never_remember_live_and_stay_in_range(tmp_path):
     from skydeck import settings
 

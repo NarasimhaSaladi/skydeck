@@ -9,7 +9,7 @@ description = "Windows command bar for local speech and Spark desktop assistance
 requires-python = ">=3.12,<3.13"
 license = "MIT"
 dependencies = [
-    "httpx==0.29.0", "pillow==13.0.0", "mss==10.2.0", "pywin32==312",
+    "httpx==0.29.0", "pillow==13.0.0", "mss==10.2.0", "pywin32==312", "comtypes==1.5.0",
     "sounddevice==0.5.6", "numpy==2.5.5", "faster-whisper==1.2.1",
     "ctranslate2==4.9.3",
 ]

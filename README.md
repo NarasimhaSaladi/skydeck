@@ -32,6 +32,7 @@ Skydeck starts in **Practice** and returns to it after a Live run. Only Live can
 | “open chrome”, “scroll down”, “press ctrl+s”, “type hello” | Matches a small command grammar and skips the planner. The lines still pass the safety check and the mode. | 0.05–0.7 s in Practice, against about 4 s through the planner |
 | “open calculator” in Live | Launches the app from the Start list in one step, with no Start-menu typing. Only apps Windows lists in Start, the user's folders and web links can be opened. | 2.6 s, including the safety check and waiting for the window |
 | Any planned task | Connections stay open between requests, and the planner's prompt is sent ahead of time so the server has it cached. | Wait for the first word of a plan: 1.9 s to about 1.0 s |
+| “open calculator and work out 7 times 6” in Live | The planner reads the app's controls by name through UI Automation (`#37 button "Equals"`) and writes `press #37` instead of guessing pixels. | 28.6 s and 3 turns, against 36.9 s and 6 turns with pixel clicks, which missed the keypad three times |
 
 These are single runs over Tailscale to a shared server, not a benchmark.
 
@@ -48,6 +49,7 @@ flowchart TD
     Task --> Context["Task + primary screen"]
     Context -->|Find| Deixis["Deixis-4B · locate a control"]
     Context -->|Guide, Practice, Live| Qwen["Qwen3.8-Flash-Next · plan"]
+    Context -->|Controls by name| Qwen
     Qwen -->|Guide| Guide["Explain and mark"]
     Qwen -->|Named click| Deixis
     Deixis -->|Find| Mark["Show a ring"]
@@ -73,6 +75,7 @@ flowchart TD
 | Design choice | Why it matters |
 | :--- | :--- |
 | [Separate Find path](src/skydeck/engine.py) | A request to locate a button skips the planner and never constructs an input backend. |
+| [Element tables from UI Automation](src/skydeck/uia.py) | Each turn lists the front app's enabled controls, plus its open menus and dialogs, with role, name, value and position. One cached UI Automation query per window takes about 50 ms. Before a Live `press #N`, Skydeck re-reads the control and refuses with `stale_target` if its role, name or position changed. Text goes in through the control's value when it has one. Password fields are never listed. Turn it off with Settings → Read app controls. |
 | [Change-gated capture](src/freefall/capture/gate.py) | A small grayscale comparison filters nearly identical frames before JPEG encoding. Periodic refreshes keep the view current. |
 | [Local speech recognition](src/freefall/audio/gpu_speech.py) | Voice activity detection isolates one utterance. Whisper runs on CUDA with a CPU fallback. A transcript is editable, not an instruction to act. |
 | [Windows input monitoring](src/freefall/act/interrupt_win.py) | Tagged input distinguishes the agent's events from yours. Live refuses to start if the monitor is unavailable. |

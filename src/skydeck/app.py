@@ -332,6 +332,7 @@ class Deck:
         choice("pace", tuple(PACE), "Pace", "Careful waits longer for the screen to settle after each step")
         choice("pointer_speed", tuple(POINTER), "Pointer speed")
         switch("instant", "Instant commands", '"open chrome", "scroll down" run without the planner')
+        switch("elements", "Read app controls", "Press buttons by name instead of guessing where to click")
         choice("thinking", tuple(THINKING), "Planner thinking", "On is slower and better at long tasks")
         switch("confirm_risky", "Ask before risky actions", "Sending, deleting, paying, passwords")
         number("countdown", "Confirmation wait", 5, " s", "No answer in this time counts as no")
