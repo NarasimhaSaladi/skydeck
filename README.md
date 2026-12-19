@@ -6,7 +6,7 @@
 
 Speak a task, review the transcript, and decide how much control to hand over.
 
-<img src="docs/skydeck.png" width="632" alt="Skydeck in Practice mode with Click the Save button entered, ready to preview without sending input">
+<img src="docs/skydeck.png" width="632" alt="Skydeck's floating command bar in Practice mode, with a timeline of two earlier requests and their timings">
 
 [How it works](#how-it-works) · [Engineering decisions](#engineering-decisions) · [Quick start](#quick-start) · [Tests](#tests)
 
@@ -18,12 +18,22 @@ Imagine you're looking at an unfamiliar editor and want to save your work.
 
 | Mode | What you ask | What happens |
 | :--- | :--- | :--- |
-| **Find** | “The Save button” | Deixis marks the control for 3.5 seconds without moving your pointer. |
+| **Find** | “The Save button” | The companion flies to the control and rings it for 3.5 seconds. Your pointer does not move. |
 | **Guide** | “How do I save this file?” | Skydeck explains the next step and can point to the control. You click. |
-| **Practice** | “Click the Save button” | The planner proposes actions. A simulated input backend previews one turn. |
-| **Live** | “Click the Save button” | After your approval, Skydeck can click and check the resulting screen. |
+| **Practice** | “Click the Save button” | The planner proposes actions. The companion flies to the first target; a simulated input backend previews one turn. |
+| **Live** | “Click the Save button” | After your approval, the pointer glides to the target, Skydeck clicks, and it checks the resulting screen. |
 
 Skydeck starts in **Practice** and returns to it after a Live run. Only Live can send mouse or keyboard input.
+
+### Fast paths
+
+| Request | What Skydeck does | Measured on the author's setup |
+| :--- | :--- | :--- |
+| “open chrome”, “scroll down”, “press ctrl+s”, “type hello” | Matches a small command grammar and skips the planner. The lines still pass the safety check and the mode. | 0.05–0.7 s in Practice, against about 4 s through the planner |
+| “open calculator” in Live | Launches the app from the Start list in one step, with no Start-menu typing. Only apps Windows lists in Start, the user's folders and web links can be opened. | 2.6 s, including the safety check and waiting for the window |
+| Any planned task | Connections stay open between requests, and the planner's prompt is sent ahead of time so the server has it cached. | Wait for the first word of a plan: 1.9 s to about 1.0 s |
+
+These are single runs over Tailscale to a shared server, not a benchmark.
 
 ## How it works
 
@@ -33,6 +43,8 @@ Skydeck splits the work between a Windows client and a private inference server.
 flowchart TD
     Voice["Speak"] --> Whisper["Local Whisper large-v3-turbo"]
     Whisper --> Task["Review or type a task"]
+    Task -->|Simple command| Instant["Instant grammar · no planner"]
+    Instant --> Gate
     Task --> Context["Task + primary screen"]
     Context -->|Find| Deixis["Deixis-4B · locate a control"]
     Context -->|Guide, Practice, Live| Qwen["Qwen3.8-Flash-Next · plan"]
@@ -43,13 +55,13 @@ flowchart TD
     Qwen -->|Other actions| Gate
     Gate -->|Practice| Preview["Simulate input"]
     Gate -->|Allowed in Live| Win["Win32 mouse and keyboard"]
-    Win --> Verify["Check updated screen with Sage"]
+    Win --> Verify["Check updated screen · Sage, else Qwen first-token probability"]
     Verify -->|More work| Qwen
 
     classDef local fill:#172337,color:#eaf2ff,stroke:#8eaaca
     classDef model fill:#123831,color:#c8fff2,stroke:#50d7b8
     classDef live fill:#452722,color:#ffe1d9,stroke:#ff967f
-    class Voice,Whisper,Task,Context,Guide,Mark,Preview local
+    class Voice,Whisper,Task,Context,Guide,Mark,Preview,Instant local
     class Qwen,Deixis,Gate,Verify model
     class Win live
 ```
@@ -64,6 +76,9 @@ flowchart TD
 | [Change-gated capture](src/freefall/capture/gate.py) | A small grayscale comparison filters nearly identical frames before JPEG encoding. Periodic refreshes keep the view current. |
 | [Local speech recognition](src/freefall/audio/gpu_speech.py) | Voice activity detection isolates one utterance. Whisper runs on CUDA with a CPU fallback. A transcript is editable, not an instruction to act. |
 | [Windows input monitoring](src/freefall/act/interrupt_win.py) | Tagged input distinguishes the agent's events from yours. Live refuses to start if the monitor is unavailable. |
+| [Instant commands](src/freefall/instant.py) and [Start-app launcher](src/skydeck/launcher.py) | One-step requests never wait for a model. `open "Name"` resolves against the Start app list, so a planner line cannot run an arbitrary program or path. |
+| [Completion check with a fallback](src/skydeck/judge.py) | Sage judges whether the task is done. If its image path fails, Qwen answers the same yes-or-no question and Skydeck reads the probability of its first token, not a number the model wrote. The risk check never falls back. |
+| [Companion flight and pointer glide](src/freefall/ui/overlay.py) | The companion flies to each target on an arc with a trail; in Live the real pointer follows the same curve. Every overlay window is excluded from screen capture, so the planner never sees it. |
 | [Independent task state](src/skydeck/engine.py) | Each request gets a fresh in-memory task store, so unfinished work cannot silently become part of the next prompt. |
 
 **Example from a Practice run:** On a generated 800 × 480 screen, the Save button occupied `(310, 180)` to `(490, 260)`. Qwen requested a named click, Deixis returned `(400, 218)` in screen pixels, and Sage allowed the simulated action. That was two pixels from the button's center. No input was sent. This is one integration example, not an accuracy benchmark.
@@ -95,19 +110,23 @@ For a persistent setup, put just the base URL in `.env.spark` at the project roo
 ### First run
 
 1. Connect to your private network, such as Tailscale. Close sensitive windows and open a harmless test document on the primary display.
-2. Choose **Speak** or type a command. The first voice request may download Whisper weights. Review the text before selecting **Run**.
-3. Try **Find** or **Practice** first. In Live, approve each run and answer any additional action prompts with **Y** or **N**. A timeout denies the action.
+2. Select the microphone or type a command. The first voice request may download Whisper weights. Review the text before selecting **Run**.
+3. Try **Find** or **Practice** first. In Live, approve each run. A risky step shows a pill with a countdown: choose **Allow** or **Cancel** (or press **Y** or **N**). No answer before the countdown ends denies the action.
+4. While a request runs, a status pill at the top of the screen shows the current step, the elapsed time and **Stop**. It never takes focus from the app being driven.
 
 | Control | Action |
 | :--- | :--- |
 | <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>Space</kbd> | Show the command bar or cancel the current request |
 | <kbd>Esc</kbd> twice or **Stop** | Stop a Live run |
-| **Snip locally** | Drag to save a PNG to `~\Pictures\Skydeck` without a model call |
+| **Snip** | Drag to save a PNG to `~\Pictures\Skydeck` without a model call |
+| Gear icon | Settings: turns per task, time limit, pace, pointer speed, instant commands, planner thinking, confirmations and their countdown, result check, companion |
+
+Settings are saved in `%APPDATA%\Skydeck\settings.json`. Live is never remembered as the starting mode.
 
 ### Privacy and limits
 
 - **Leaves the device:** the task and primary-screen images go to the configured server, including in Practice. Find sends the target and a screenshot. Use only a trusted endpoint.
-- **Stays local:** microphone audio, saved snips, and the in-memory activity list of up to 30 results. The microphone is not always on.
+- **Stays local:** microphone audio, saved snips, and the in-memory timeline of the last 8 requests. The microphone is not always on.
 - **Live is not sandboxed.** Watch each run and do not launch elevated. Screen-change detection can miss small changes, Qwen can emit direct coordinates, and visual verification can be wrong.
 
 ## Tests
