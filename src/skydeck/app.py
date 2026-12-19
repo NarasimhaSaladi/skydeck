@@ -580,6 +580,9 @@ class Deck:
         if self.voice and not error:
             self.text.set(result)
             self.lit("Check the words, then Run", HOLD)
+        elif self.voice:
+            # A failed dictation is not a task: say so in the status line and keep what is in the box.
+            self.lit("Didn't catch that. Try again" if "speech" in result.lower() else result[:40], CUTAWAY)
         else:
             ends = [s[1] for s in self.steps[1:]] + [self.started + elapsed]
             steps = [(text, end - at, note) for (text, at, note), end in zip(self.steps, ends)]
