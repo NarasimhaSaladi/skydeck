@@ -87,6 +87,9 @@ class DeixisGrounder:
 
         from ..providers._http import client
 
+        # The model invents a point for an empty target instead of saying not_found.
+        if not target.strip():
+            return None
         self.calls += 1
         t0 = time.perf_counter()
         r = await client(self.base_url).post(

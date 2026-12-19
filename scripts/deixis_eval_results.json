@@ -1,0 +1,3531 @@
+{
+  "endpoint": "http://100.65.232.55:8001/v1",
+  "model": "deixis-4b",
+  "started": "2026-12-19 10:43:52",
+  "preflight": {
+    "status": 200,
+    "latency_ms": 716.1,
+    "deixis_listed": true,
+    "models": [
+      "qwen3.8-flash-next",
+      "qwen3.8-flash-next-thinking",
+      "qwen3.8-flash-next-thinking-max",
+      "glm-5.3-flash",
+      "glm-5.3-flash-thinking",
+      "glm-5.3-flash-thinking-max",
+      "deixis-4b"
+    ]
+  },
+  "cases": [
+    {
+      "id": "P01",
+      "scene": "dialog",
+      "res": "R1",
+      "size": "1280x800",
+      "theme": "light",
+      "phrase": "the Save button",
+      "phrase_type": "exact",
+      "target": "save",
+      "box": [
+        500,
+        423,
+        610,
+        455
+      ],
+      "size_class": "normal",
+      "status": 200,
+      "latency_ms": 2234.7,
+      "content": "{\"x\": 434, \"y\": 550}",
+      "error": null,
+      "retries": 0,
+      "prompt_tokens": 1249,
+      "kind": "point",
+      "pred_grid": [
+        434,
+        550
+      ],
+      "pred_px": [
+        555.5,
+        440.0
+      ],
+      "hit": true,
+      "dist_px": 1.1
+    },
+    {
+      "id": "P02",
+      "scene": "dialog",
+      "res": "R2",
+      "size": "1920x1080",
+      "theme": "dark",
+      "phrase": "the button that closes the document without saving the changes",
+      "phrase_type": "descriptive",
+      "target": "dont_save",
+      "box": [
+        931,
+        569,
+        1069,
+        609
+      ],
+      "size_class": "normal",
+      "status": 200,
+      "latency_ms": 1730.3,
+      "content": "{\"x\": 520, \"y\": 546}",
+      "error": null,
+      "retries": 0,
+      "prompt_tokens": 2296,
+      "kind": "point",
+      "pred_grid": [
+        520,
+        546
+      ],
+      "pred_px": [
+        998.4,
+        589.7
+      ],
+      "hit": true,
+      "dist_px": 1.7
+    },
+    {
+      "id": "P03",
+      "scene": "dialog",
+      "res": "R3",
+      "size": "2560x1440",
+      "theme": "light",
+      "phrase": "Cancel",
+      "phrase_type": "exact",
+      "target": "cancel",
+      "box": [
+        1424,
+        754,
+        1589,
+        802
+      ],
+      "size_class": "normal",
+      "status": 200,
+      "latency_ms": 2026.5,
+      "content": "{\"x\": 589, \"y\": 540}",
+      "error": null,
+      "retries": 0,
+      "prompt_tokens": 3847,
+      "kind": "point",
+      "pred_grid": [
+        589,
+        540
+      ],
+      "pred_px": [
+        1507.8,
+        777.6
+      ],
+      "hit": true,
+      "dist_px": 1.4
+    },
+    {
+      "id": "P04",
+      "scene": "dialog",
+      "res": "R4",
+      "size": "1024x768",
+      "theme": "dark",
+      "phrase": "the X that closes the dialog box",
+      "phrase_type": "descriptive",
+      "target": "dlg_close",
+      "box": [
+        696,
+        265,
+        742,
+        297
+      ],
+      "size_class": "small",
+      "status": 200,
+      "latency_ms": 1199.9,
+      "content": "{\"x\": 702, \"y\": 366}",
+      "error": null,
+      "retries": 0,
+      "prompt_tokens": 1021,
+      "kind": "point",
+      "pred_grid": [
+        702,
+        366
+      ],
+      "pred_px": [
+        718.8,
+        281.1
+      ],
+      "hit": true,
+      "dist_px": 0.2
+    },
+    {
+      "id": "P05",
+      "scene": "dialog",
+      "res": "R1",
+      "size": "1280x800",
+      "theme": "dark",
+      "phrase": "the rightmost button at the bottom of the dialog",
+      "phrase_type": "positional",
+      "target": "cancel",
+      "box": [
+        736,
+        423,
+        846,
+        455
+      ],
+      "size_class": "normal",
+      "status": 200,
+      "latency_ms": 1256.7,
+      "content": "{\"x\": 619, \"y\": 550}",
+      "error": null,
+      "retries": 0,
+      "prompt_tokens": 1256,
+      "kind": "point",
+      "pred_grid": [
+        619,
+        550
+      ],
+      "pred_px": [
+        792.3,
+        440.0
+      ],
+      "hit": true,
+      "dist_px": 1.7
+    },
+    {
+      "id": "P06",
+      "scene": "toolbar",
+      "res": "R1",
+      "size": "1280x800",
+      "theme": "light",
+      "phrase": "the Print button in the toolbar",
+      "phrase_type": "exact",
+      "target": "tb_print",
+      "box": [
+        188,
+        64,
+        244,
+        120
+      ],
+      "size_class": "normal",
+      "status": 200,
+      "latency_ms": 1261.2,
+      "content": "{\"x\": 170, \"y\": 116}",
+      "error": null,
+      "retries": 0,
+      "prompt_tokens": 1252,
+      "kind": "point",
+      "pred_grid": [
+        170,
+        116
+      ],
+      "pred_px": [
+        217.6,
+        92.8
+      ],
+      "hit": true,
+      "dist_px": 1.8
+    },
+    {
+      "id": "P07",
+      "scene": "toolbar",
+      "res": "R2",
+      "size": "1920x1080",
+      "theme": "light",
+      "phrase": "the Edit menu",
+      "phrase_type": "exact",
+      "target": "menu_edit",
+      "box": [
+        57,
+        40,
+        109,
+        75
+      ],
+      "size_class": "normal",
+      "status": 200,
+      "latency_ms": 1674.6,
+      "content": "{\"x\": 42, \"y\": 53}",
+      "error": null,
+      "retries": 0,
+      "prompt_tokens": 2289,
+      "kind": "point",
+      "pred_grid": [
+        42,
+        53
+      ],
+      "pred_px": [
+        80.6,
+        57.2
+      ],
+      "hit": true,
+      "dist_px": 2.4
+    },
+    {
+      "id": "P08",
+      "scene": "toolbar",
+      "res": "R3",
+      "size": "2560x1440",
+      "theme": "dark",
+      "phrase": "the toolbar button that reverses the last action",
+      "phrase_type": "descriptive",
+      "target": "tb_undo",
+      "box": [
+        372,
+        96,
+        456,
+        180
+      ],
+      "size_class": "normal",
+      "status": 200,
+      "latency_ms": 1956.5,
+      "content": "{\"x\": 162, \"y\": 96}",
+      "error": null,
+      "retries": 0,
+      "prompt_tokens": 3855,
+      "kind": "point",
+      "pred_grid": [
+        162,
+        96
+      ],
+      "pred_px": [
+        414.7,
+        138.2
+      ],
+      "hit": true,
+      "dist_px": 0.8
+    },
+    {
+      "id": "P09",
+      "scene": "toolbar",
+      "res": "R4",
+      "size": "1024x768",
+      "theme": "light",
+      "phrase": "the fifth button in the toolbar",
+      "phrase_type": "positional",
+      "target": "tb_undo",
+      "box": [
+        248,
+        64,
+        304,
+        120
+      ],
+      "size_class": "normal",
+      "status": 200,
+      "latency_ms": 1351.7,
+      "content": "{\"x\": 389, \"y\": 122}",
+      "error": null,
+      "retries": 0,
+      "prompt_tokens": 1020,
+      "kind": "point",
+      "pred_grid": [
+        389,
+        122
+      ],
+      "pred_px": [
+        398.3,
+        93.7
+      ],
+      "hit": false,
+      "dist_px": 122.3
+    },
+    {
+      "id": "P10",
+      "scene": "toolbar",
+      "res": "R2",
+      "size": "1920x1080",
+      "theme": "dark",
+      "phrase": "the Help menu",
+      "phrase_type": "exact",
+      "target": "menu_help",
+      "box": [
+        368,
+        40,
+        426,
+        75
+      ],
+      "size_class": "normal",
+      "status": 200,
+      "latency_ms": 1495.5,
+      "content": "{\"x\": 207, \"y\": 53}",
+      "error": null,
+      "retries": 0,
+      "prompt_tokens": 2289,
+      "kind": "point",
+      "pred_grid": [
+        207,
+        53
+      ],
+      "pred_px": [
+        397.4,
+        57.2
+      ],
+      "hit": true,
+      "dist_px": 0.5
+    },
+    {
+      "id": "P11",
+      "scene": "toolbar",
+      "res": "R3",
+      "size": "2560x1440",
+      "theme": "light",
+      "phrase": "the toolbar button for copying the selection to the clipboard",
+      "phrase_type": "descriptive",
+      "target": "tb_copy",
+      "box": [
+        642,
+        96,
+        726,
+        180
+      ],
+      "size_class": "normal",
+      "status": 200,
+      "latency_ms": 1982.4,
+      "content": "{\"x\": 267, \"y\": 96}",
+      "error": null,
+      "retries": 0,
+      "prompt_tokens": 3856,
+      "kind": "point",
+      "pred_grid": [
+        267,
+        96
+      ],
+      "pred_px": [
+        683.5,
+        138.2
+      ],
+      "hit": true,
+      "dist_px": 0.5
+    },
+    {
+      "id": "P12",
+      "scene": "form",
+      "res": "R1",
+      "size": "1280x800",
+      "theme": "light",
+      "phrase": "the Email address text field",
+      "phrase_type": "exact",
+      "target": "field_email",
+      "box": [
+        384,
+        263,
+        896,
+        295
+      ],
+      "size_class": "normal",
+      "status": 200,
+      "latency_ms": 1366.0,
+      "content": "{\"x\": 500, \"y\": 350}",
+      "error": null,
+      "retries": 0,
+      "prompt_tokens": 1251,
+      "kind": "point",
+      "pred_grid": [
+        500,
+        350
+      ],
+      "pred_px": [
+        640.0,
+        280.0
+      ],
+      "hit": true,
+      "dist_px": 1.0
+    },
+    {
+      "id": "P13",
+      "scene": "form",
+      "res": "R2",
+      "size": "1920x1080",
+      "theme": "dark",
+      "phrase": "the second checkbox",
+      "phrase_type": "positional",
+      "target": "cb2",
+      "box": [
+        640,
+        622,
+        869,
+        652
+      ],
+      "size_class": "normal",
+      "status": 200,
+      "latency_ms": 1662.5,
+      "content": "{\"x\": 392, \"y\": 592}",
+      "error": null,
+      "retries": 0,
+      "prompt_tokens": 2289,
+      "kind": "point",
+      "pred_grid": [
+        392,
+        592
+      ],
+      "pred_px": [
+        752.6,
+        639.4
+      ],
+      "hit": true,
+      "dist_px": 3.0
+    },
+    {
+      "id": "P14",
+      "scene": "form",
+      "res": "R3",
+      "size": "2560x1440",
+      "theme": "light",
+      "phrase": "the input where you type your phone number",
+      "phrase_type": "descriptive",
+      "target": "field_phone",
+      "box": [
+        896,
+        610,
+        1664,
+        658
+      ],
+      "size_class": "normal",
+      "status": 200,
+      "latency_ms": 1992.5,
+      "content": "{\"x\": 499, \"y\": 440}",
+      "error": null,
+      "retries": 0,
+      "prompt_tokens": 3854,
+      "kind": "point",
+      "pred_grid": [
+        499,
+        440
+      ],
+      "pred_px": [
+        1277.4,
+        633.6
+      ],
+      "hit": true,
+      "dist_px": 2.6
+    },
+    {
+      "id": "P15",
+      "scene": "form",
+      "res": "R4",
+      "size": "1024x768",
+      "theme": "light",
+      "phrase": "the Create account button",
+      "phrase_type": "exact",
+      "target": "submit",
+      "box": [
+        510,
+        603,
+        660,
+        635
+      ],
+      "size_class": "normal",
+      "status": 200,
+      "latency_ms": 1187.3,
+      "content": "{\"x\": 571, \"y\": 806}",
+      "error": null,
+      "retries": 0,
+      "prompt_tokens": 1018,
+      "kind": "point",
+      "pred_grid": [
+        571,
+        806
+      ],
+      "pred_px": [
+        584.7,
+        619.0
+      ],
+      "hit": true,
+      "dist_px": 0.3
+    },
+    {
+      "id": "P16",
+      "scene": "form",
+      "res": "R1",
+      "size": "1280x800",
+      "theme": "dark",
+      "phrase": "the checkbox to accept the terms of service",
+      "phrase_type": "descriptive",
+      "target": "cb3",
+      "box": [
+        384,
+        496,
+        587,
+        520
+      ],
+      "size_class": "normal",
+      "status": 200,
+      "latency_ms": 1253.2,
+      "content": "{\"x\": 307, \"y\": 637}",
+      "error": null,
+      "retries": 0,
+      "prompt_tokens": 1254,
+      "kind": "point",
+      "pred_grid": [
+        307,
+        637
+      ],
+      "pred_px": [
+        393.0,
+        509.6
+      ],
+      "hit": true,
+      "dist_px": 92.6
+    },
+    {
+      "id": "P17",
+      "scene": "form",
+      "res": "R3",
+      "size": "2560x1440",
+      "theme": "dark",
+      "phrase": "the last text field in the form",
+      "phrase_type": "positional",
+      "target": "field_password",
+      "box": [
+        896,
+        706,
+        1664,
+        754
+      ],
+      "size_class": "normal",
+      "status": 200,
+      "latency_ms": 2008.1,
+      "content": "{\"x\": 499, \"y\": 507}",
+      "error": null,
+      "retries": 0,
+      "prompt_tokens": 3853,
+      "kind": "point",
+      "pred_grid": [
+        499,
+        507
+      ],
+      "pred_px": [
+        1277.4,
+        730.1
+      ],
+      "hit": true,
+      "dist_px": 2.6
+    },
+    {
+      "id": "P18",
+      "scene": "settings",
+      "res": "R2",
+      "size": "1920x1080",
+      "theme": "light",
+      "phrase": "Personalization in the sidebar",
+      "phrase_type": "exact",
+      "target": "nav_personalization",
+      "box": [
+        10,
+        323,
+        352,
+        368
+      ],
+      "size_class": "normal",
+      "status": 200,
+      "latency_ms": 1554.7,
+      "content": "{\"x\": 102, \"y\": 320}",
+      "error": null,
+      "retries": 0,
+      "prompt_tokens": 2291,
+      "kind": "point",
+      "pred_grid": [
+        102,
+        320
+      ],
+      "pred_px": [
+        195.8,
+        345.6
+      ],
+      "hit": true,
+      "dist_px": 14.8
+    },
+    {
+      "id": "P19",
+      "scene": "settings",
+      "res": "R1",
+      "size": "1280x800",
+      "theme": "dark",
+      "phrase": "the toggle switch for Night light",
+      "phrase_type": "descriptive",
+      "target": "toggle_night",
+      "box": [
+        1188,
+        209,
+        1228,
+        229
+      ],
+      "size_class": "small",
+      "status": 200,
+      "latency_ms": 1347.9,
+      "content": "{\"x\": 945, \"y\": 274}",
+      "error": null,
+      "retries": 0,
+      "prompt_tokens": 1252,
+      "kind": "point",
+      "pred_grid": [
+        945,
+        274
+      ],
+      "pred_px": [
+        1209.6,
+        219.2
+      ],
+      "hit": true,
+      "dist_px": 1.6
+    },
+    {
+      "id": "P20",
+      "scene": "settings",
+      "res": "R3",
+      "size": "2560x1440",
+      "theme": "light",
+      "phrase": "the sixth item in the left navigation menu",
+      "phrase_type": "positional",
+      "target": "nav_accounts",
+      "box": [
+        12,
+        495,
+        423,
+        549
+      ],
+      "size_class": "normal",
+      "status": 200,
+      "latency_ms": 1971.9,
+      "content": "{\"x\": 86, \"y\": 401}",
+      "error": null,
+      "retries": 0,
+      "prompt_tokens": 3854,
+      "kind": "point",
+      "pred_grid": [
+        86,
+        401
+      ],
+      "pred_px": [
+        220.2,
+        577.4
+      ],
+      "hit": false,
+      "dist_px": 55.5
+    },
+    {
+      "id": "P21",
+      "scene": "settings",
+      "res": "R4",
+      "size": "1024x768",
+      "theme": "dark",
+      "phrase": "Windows Update",
+      "phrase_type": "exact",
+      "target": "nav_windows_update",
+      "box": [
+        8,
+        510,
+        282,
+        546
+      ],
+      "size_class": "normal",
+      "status": 200,
+      "latency_ms": 1215.4,
+      "content": "{\"x\": 162, \"y\": 689}",
+      "error": null,
+      "retries": 0,
+      "prompt_tokens": 1016,
+      "kind": "point",
+      "pred_grid": [
+        162,
+        689
+      ],
+      "pred_px": [
+        165.9,
+        529.2
+      ],
+      "hit": true,
+      "dist_px": 20.9
+    },
+    {
+      "id": "P22",
+      "scene": "settings",
+      "res": "R2",
+      "size": "1920x1080",
+      "theme": "dark",
+      "phrase": "the dropdown for display resolution",
+      "phrase_type": "descriptive",
+      "target": "dd_res",
+      "box": [
+        1555,
+        513,
+        1855,
+        553
+      ],
+      "size_class": "normal",
+      "status": 200,
+      "latency_ms": 1541.0,
+      "content": "{\"x\": 888, \"y\": 493}",
+      "error": null,
+      "retries": 0,
+      "prompt_tokens": 2291,
+      "kind": "point",
+      "pred_grid": [
+        888,
+        493
+      ],
+      "pred_px": [
+        1705.0,
+        532.4
+      ],
+      "hit": true,
+      "dist_px": 0.6
+    },
+    {
+      "id": "P23",
+      "scene": "settings",
+      "res": "R3",
+      "size": "2560x1440",
+      "theme": "dark",
+      "phrase": "the Brightness slider",
+      "phrase_type": "exact",
+      "target": "slider_brightness",
+      "box": [
+        2146,
+        208,
+        2488,
+        244
+      ],
+      "size_class": "normal",
+      "status": 200,
+      "latency_ms": 2022.2,
+      "content": "{\"x\": 906, \"y\": 157}",
+      "error": null,
+      "retries": 0,
+      "prompt_tokens": 3850,
+      "kind": "point",
+      "pred_grid": [
+        906,
+        157
+      ],
+      "pred_px": [
+        2319.4,
+        226.1
+      ],
+      "hit": true,
+      "dist_px": 2.4
+    },
+    {
+      "id": "P24",
+      "scene": "browser",
+      "res": "R1",
+      "size": "1280x800",
+      "theme": "light",
+      "phrase": "the address bar",
+      "phrase_type": "exact",
+      "target": "address",
+      "box": [
+        124,
+        46,
+        1134,
+        78
+      ],
+      "size_class": "normal",
+      "status": 200,
+      "latency_ms": 1228.4,
+      "content": "{\"x\": 499, \"y\": 78}",
+      "error": null,
+      "retries": 0,
+      "prompt_tokens": 1249,
+      "kind": "point",
+      "pred_grid": [
+        499,
+        78
+      ],
+      "pred_px": [
+        638.7,
+        62.4
+      ],
+      "hit": true,
+      "dist_px": 9.7
+    },
+    {
+      "id": "P25",
+      "scene": "browser",
+      "res": "R2",
+      "size": "1920x1080",
+      "theme": "light",
+      "phrase": "the back button",
+      "phrase_type": "exact",
+      "target": "back",
+      "box": [
+        10,
+        58,
+        50,
+        98
+      ],
+      "size_class": "small",
+      "status": 200,
+      "latency_ms": 1436.7,
+      "content": "{\"x\": 14, \"y\": 71}",
+      "error": null,
+      "retries": 0,
+      "prompt_tokens": 2289,
+      "kind": "point",
+      "pred_grid": [
+        14,
+        71
+      ],
+      "pred_px": [
+        26.9,
+        76.7
+      ],
+      "hit": true,
+      "dist_px": 3.4
+    },
+    {
+      "id": "P26",
+      "scene": "browser",
+      "res": "R3",
+      "size": "2560x1440",
+      "theme": "dark",
+      "phrase": "the button to reload the page",
+      "phrase_type": "descriptive",
+      "target": "refresh",
+      "box": [
+        120,
+        69,
+        168,
+        117
+      ],
+      "size_class": "small",
+      "status": 200,
+      "latency_ms": 1922.8,
+      "content": "{\"x\": 56, \"y\": 64}",
+      "error": null,
+      "retries": 0,
+      "prompt_tokens": 3852,
+      "kind": "point",
+      "pred_grid": [
+        56,
+        64
+      ],
+      "pred_px": [
+        143.4,
+        92.2
+      ],
+      "hit": true,
+      "dist_px": 1.1
+    },
+    {
+      "id": "P27",
+      "scene": "browser",
+      "res": "R4",
+      "size": "1024x768",
+      "theme": "light",
+      "phrase": "the tab titled Weather",
+      "phrase_type": "exact",
+      "target": "tab_weather",
+      "box": [
+        452,
+        6,
+        672,
+        40
+      ],
+      "size_class": "normal",
+      "status": 200,
+      "latency_ms": 1156.9,
+      "content": "{\"x\": 543, \"y\": 30}",
+      "error": null,
+      "retries": 0,
+      "prompt_tokens": 1018,
+      "kind": "point",
+      "pred_grid": [
+        543,
+        30
+      ],
+      "pred_px": [
+        556.0,
+        23.0
+      ],
+      "hit": true,
+      "dist_px": 6.0
+    },
+    {
+      "id": "P28",
+      "scene": "browser",
+      "res": "R2",
+      "size": "1920x1080",
+      "theme": "dark",
+      "phrase": "the second tab",
+      "phrase_type": "positional",
+      "target": "tab_mail",
+      "box": [
+        287,
+        8,
+        562,
+        50
+      ],
+      "size_class": "normal",
+      "status": 200,
+      "latency_ms": 1493.6,
+      "content": "{\"x\": 213, \"y\": 28}",
+      "error": null,
+      "retries": 0,
+      "prompt_tokens": 2289,
+      "kind": "point",
+      "pred_grid": [
+        213,
+        28
+      ],
+      "pred_px": [
+        409.0,
+        30.2
+      ],
+      "hit": true,
+      "dist_px": 15.6
+    },
+    {
+      "id": "P29",
+      "scene": "browser",
+      "res": "R1",
+      "size": "1280x800",
+      "theme": "dark",
+      "phrase": "the button to bookmark this page",
+      "phrase_type": "descriptive",
+      "target": "star",
+      "box": [
+        1136,
+        48,
+        1164,
+        76
+      ],
+      "size_class": "small",
+      "status": 200,
+      "latency_ms": 1226.2,
+      "content": "{\"x\": 899, \"y\": 78}",
+      "error": null,
+      "retries": 0,
+      "prompt_tokens": 1252,
+      "kind": "point",
+      "pred_grid": [
+        899,
+        78
+      ],
+      "pred_px": [
+        1150.7,
+        62.4
+      ],
+      "hit": true,
+      "dist_px": 0.8
+    },
+    {
+      "id": "P30",
+      "scene": "browser",
+      "res": "R3",
+      "size": "2560x1440",
+      "theme": "light",
+      "phrase": "the Sign up button",
+      "phrase_type": "exact",
+      "target": "signup",
+      "box": [
+        2380,
+        150,
+        2515,
+        198
+      ],
+      "size_class": "normal",
+      "status": 200,
+      "latency_ms": 2021.2,
+      "content": "{\"x\": 956, \"y\": 120}",
+      "error": null,
+      "retries": 0,
+      "prompt_tokens": 3850,
+      "kind": "point",
+      "pred_grid": [
+        956,
+        120
+      ],
+      "pred_px": [
+        2447.4,
+        172.8
+      ],
+      "hit": true,
+      "dist_px": 1.2
+    },
+    {
+      "id": "P31",
+      "scene": "browser",
+      "res": "R2",
+      "size": "1920x1080",
+      "theme": "light",
+      "phrase": "the button that opens a new tab",
+      "phrase_type": "descriptive",
+      "target": "new_tab",
+      "box": [
+        849,
+        12,
+        884,
+        47
+      ],
+      "size_class": "small",
+      "status": 200,
+      "latency_ms": 1023.1,
+      "content": "{\"x\": 451, \"y\": 28}",
+      "error": null,
+      "retries": 0,
+      "prompt_tokens": 2293,
+      "kind": "point",
+      "pred_grid": [
+        451,
+        28
+      ],
+      "pred_px": [
+        865.9,
+        30.2
+      ],
+      "hit": true,
+      "dist_px": 0.9
+    },
+    {
+      "id": "P32",
+      "scene": "menu",
+      "res": "R1",
+      "size": "1280x800",
+      "theme": "light",
+      "phrase": "Save As... in the File menu",
+      "phrase_type": "exact",
+      "target": "mi_save_as",
+      "box": [
+        10,
+        203,
+        272,
+        229
+      ],
+      "size_class": "normal",
+      "status": 200,
+      "latency_ms": 1278.9,
+      "content": "{\"x\": 112, \"y\": 271}",
+      "error": null,
+      "retries": 0,
+      "prompt_tokens": 1253,
+      "kind": "point",
+      "pred_grid": [
+        112,
+        271
+      ],
+      "pred_px": [
+        143.4,
+        216.8
+      ],
+      "hit": true,
+      "dist_px": 2.5
+    },
+    {
+      "id": "P33",
+      "scene": "menu",
+      "res": "R2",
+      "size": "1920x1080",
+      "theme": "dark",
+      "phrase": "the Exit menu item",
+      "phrase_type": "exact",
+      "target": "mi_exit",
+      "box": [
+        13,
+        540,
+        341,
+        572
+      ],
+      "size_class": "normal",
+      "status": 200,
+      "latency_ms": 1517.9,
+      "content": "{\"x\": 94, \"y\": 516}",
+      "error": null,
+      "retries": 0,
+      "prompt_tokens": 2290,
+      "kind": "point",
+      "pred_grid": [
+        94,
+        516
+      ],
+      "pred_px": [
+        180.5,
+        557.3
+      ],
+      "hit": true,
+      "dist_px": 3.7
+    },
+    {
+      "id": "P34",
+      "scene": "menu",
+      "res": "R3",
+      "size": "2560x1440",
+      "theme": "light",
+      "phrase": "the menu item for printing the document",
+      "phrase_type": "descriptive",
+      "target": "mi_print",
+      "box": [
+        15,
+        475,
+        408,
+        514
+      ],
+      "size_class": "normal",
+      "status": 200,
+      "latency_ms": 1998.8,
+      "content": "{\"x\": 86, \"y\": 344}",
+      "error": null,
+      "retries": 0,
+      "prompt_tokens": 3853,
+      "kind": "point",
+      "pred_grid": [
+        86,
+        344
+      ],
+      "pred_px": [
+        220.2,
+        495.4
+      ],
+      "hit": true,
+      "dist_px": 8.7
+    },
+    {
+      "id": "P35",
+      "scene": "menu",
+      "res": "R4",
+      "size": "1024x768",
+      "theme": "dark",
+      "phrase": "the third item in the open menu",
+      "phrase_type": "positional",
+      "target": "mi_open",
+      "box": [
+        10,
+        116,
+        272,
+        142
+      ],
+      "size_class": "normal",
+      "status": 200,
+      "latency_ms": 1187.8,
+      "content": "{\"x\": 139, \"y\": 171}",
+      "error": null,
+      "retries": 0,
+      "prompt_tokens": 1021,
+      "kind": "point",
+      "pred_grid": [
+        139,
+        171
+      ],
+      "pred_px": [
+        142.3,
+        131.3
+      ],
+      "hit": true,
+      "dist_px": 2.7
+    },
+    {
+      "id": "P36",
+      "scene": "menu",
+      "res": "R2",
+      "size": "1920x1080",
+      "theme": "light",
+      "phrase": "the menu option to export the document as a PDF",
+      "phrase_type": "descriptive",
+      "target": "mi_export_as_pdf",
+      "box": [
+        13,
+        326,
+        341,
+        358
+      ],
+      "size_class": "normal",
+      "status": 200,
+      "latency_ms": 1505.4,
+      "content": "{\"x\": 96, \"y\": 318}",
+      "error": null,
+      "retries": 0,
+      "prompt_tokens": 2296,
+      "kind": "point",
+      "pred_grid": [
+        96,
+        318
+      ],
+      "pred_px": [
+        184.3,
+        343.4
+      ],
+      "hit": true,
+      "dist_px": 7.5
+    },
+    {
+      "id": "P37",
+      "scene": "corners",
+      "res": "R1",
+      "size": "1280x800",
+      "theme": "light",
+      "phrase": "the Home button in the top-left corner",
+      "phrase_type": "exact",
+      "target": "corner_tl",
+      "box": [
+        8,
+        8,
+        104,
+        40
+      ],
+      "size_class": "normal",
+      "status": 200,
+      "latency_ms": 1168.0,
+      "content": "{\"x\": 44, \"y\": 31}",
+      "error": null,
+      "retries": 0,
+      "prompt_tokens": 1254,
+      "kind": "point",
+      "pred_grid": [
+        44,
+        31
+      ],
+      "pred_px": [
+        56.3,
+        24.8
+      ],
+      "hit": true,
+      "dist_px": 0.9
+    },
+    {
+      "id": "P38",
+      "scene": "corners",
+      "res": "R2",
+      "size": "1920x1080",
+      "theme": "dark",
+      "phrase": "the settings gear icon",
+      "phrase_type": "descriptive",
+      "target": "corner_tr",
+      "box": [
+        1865,
+        8,
+        1910,
+        53
+      ],
+      "size_class": "small",
+      "status": 200,
+      "latency_ms": 1509.9,
+      "content": "{\"x\": 983, \"y\": 28}",
+      "error": null,
+      "retries": 0,
+      "prompt_tokens": 2290,
+      "kind": "point",
+      "pred_grid": [
+        983,
+        28
+      ],
+      "pred_px": [
+        1887.4,
+        30.2
+      ],
+      "hit": true,
+      "dist_px": 0.3
+    },
+    {
+      "id": "P39",
+      "scene": "corners",
+      "res": "R3",
+      "size": "2560x1440",
+      "theme": "light",
+      "phrase": "the Help button",
+      "phrase_type": "exact",
+      "target": "corner_bl",
+      "box": [
+        12,
+        1380,
+        147,
+        1428
+      ],
+      "size_class": "normal",
+      "status": 200,
+      "latency_ms": 1970.5,
+      "content": "{\"x\": 31, \"y\": 974}",
+      "error": null,
+      "retries": 0,
+      "prompt_tokens": 3849,
+      "kind": "point",
+      "pred_grid": [
+        31,
+        974
+      ],
+      "pred_px": [
+        79.4,
+        1402.6
+      ],
+      "hit": true,
+      "dist_px": 1.4
+    },
+    {
+      "id": "P40",
+      "scene": "corners",
+      "res": "R4",
+      "size": "1024x768",
+      "theme": "dark",
+      "phrase": "the notifications bell icon",
+      "phrase_type": "descriptive",
+      "target": "corner_br",
+      "box": [
+        980,
+        726,
+        1016,
+        762
+      ],
+      "size_class": "small",
+      "status": 200,
+      "latency_ms": 1204.8,
+      "content": "{\"x\": 970, \"y\": 968}",
+      "error": null,
+      "retries": 0,
+      "prompt_tokens": 1018,
+      "kind": "point",
+      "pred_grid": [
+        970,
+        968
+      ],
+      "pred_px": [
+        993.3,
+        743.4
+      ],
+      "hit": true,
+      "dist_px": 4.8
+    },
+    {
+      "id": "P41",
+      "scene": "corners",
+      "res": "R2",
+      "size": "1920x1080",
+      "theme": "light",
+      "phrase": "the Next button on the right edge",
+      "phrase_type": "exact",
+      "target": "edge_r",
+      "box": [
+        1820,
+        518,
+        1912,
+        563
+      ],
+      "size_class": "normal",
+      "status": 200,
+      "latency_ms": 1568.2,
+      "content": "{\"x\": 972, \"y\": 501}",
+      "error": null,
+      "retries": 0,
+      "prompt_tokens": 2293,
+      "kind": "point",
+      "pred_grid": [
+        972,
+        501
+      ],
+      "pred_px": [
+        1866.2,
+        541.1
+      ],
+      "hit": true,
+      "dist_px": 0.6
+    },
+    {
+      "id": "P42",
+      "scene": "corners",
+      "res": "R1",
+      "size": "1280x800",
+      "theme": "dark",
+      "phrase": "the Previous button",
+      "phrase_type": "exact",
+      "target": "edge_l",
+      "box": [
+        6,
+        382,
+        106,
+        418
+      ],
+      "size_class": "normal",
+      "status": 200,
+      "latency_ms": 1213.0,
+      "content": "{\"x\": 47, \"y\": 502}",
+      "error": null,
+      "retries": 0,
+      "prompt_tokens": 1249,
+      "kind": "point",
+      "pred_grid": [
+        47,
+        502
+      ],
+      "pred_px": [
+        60.2,
+        401.6
+      ],
+      "hit": true,
+      "dist_px": 4.5
+    },
+    {
+      "id": "P43",
+      "scene": "corners",
+      "res": "R3",
+      "size": "2560x1440",
+      "theme": "dark",
+      "phrase": "the Share button at the top",
+      "phrase_type": "exact",
+      "target": "edge_t",
+      "box": [
+        1205,
+        12,
+        1355,
+        60
+      ],
+      "size_class": "normal",
+      "status": 200,
+      "latency_ms": 1962.6,
+      "content": "{\"x\": 500, \"y\": 26}",
+      "error": null,
+      "retries": 0,
+      "prompt_tokens": 3852,
+      "kind": "point",
+      "pred_grid": [
+        500,
+        26
+      ],
+      "pred_px": [
+        1280.0,
+        37.4
+      ],
+      "hit": true,
+      "dist_px": 1.4
+    },
+    {
+      "id": "P44",
+      "scene": "format",
+      "res": "R1",
+      "size": "1280x800",
+      "theme": "light",
+      "phrase": "the Bold button",
+      "phrase_type": "exact",
+      "target": "fmt_bold",
+      "box": [
+        220,
+        70,
+        248,
+        98
+      ],
+      "size_class": "small",
+      "status": 200,
+      "latency_ms": 1353.6,
+      "content": "{\"x\": 182, \"y\": 105}",
+      "error": null,
+      "retries": 0,
+      "prompt_tokens": 1249,
+      "kind": "point",
+      "pred_grid": [
+        182,
+        105
+      ],
+      "pred_px": [
+        233.0,
+        84.0
+      ],
+      "hit": true,
+      "dist_px": 1.0
+    },
+    {
+      "id": "P45",
+      "scene": "format",
+      "res": "R2",
+      "size": "1920x1080",
+      "theme": "dark",
+      "phrase": "the Underline button",
+      "phrase_type": "exact",
+      "target": "fmt_underline",
+      "box": [
+        351,
+        88,
+        386,
+        123
+      ],
+      "size_class": "small",
+      "status": 200,
+      "latency_ms": 1491.5,
+      "content": "{\"x\": 193, \"y\": 96}",
+      "error": null,
+      "retries": 0,
+      "prompt_tokens": 2290,
+      "kind": "point",
+      "pred_grid": [
+        193,
+        96
+      ],
+      "pred_px": [
+        370.6,
+        103.7
+      ],
+      "hit": true,
+      "dist_px": 2.7
+    },
+    {
+      "id": "P46",
+      "scene": "format",
+      "res": "R3",
+      "size": "2560x1440",
+      "theme": "light",
+      "phrase": "the button to align text to the right",
+      "phrase_type": "descriptive",
+      "target": "fmt_right",
+      "box": [
+        570,
+        105,
+        612,
+        147
+      ],
+      "size_class": "small",
+      "status": 200,
+      "latency_ms": 1966.8,
+      "content": "{\"x\": 231, \"y\": 87}",
+      "error": null,
+      "retries": 0,
+      "prompt_tokens": 3854,
+      "kind": "point",
+      "pred_grid": [
+        231,
+        87
+      ],
+      "pred_px": [
+        591.4,
+        125.3
+      ],
+      "hit": true,
+      "dist_px": 0.8
+    },
+    {
+      "id": "P47",
+      "scene": "format",
+      "res": "R4",
+      "size": "1024x768",
+      "theme": "light",
+      "phrase": "the Italic formatting button",
+      "phrase_type": "exact",
+      "target": "fmt_italic",
+      "box": [
+        250,
+        70,
+        278,
+        98
+      ],
+      "size_class": "small",
+      "status": 200,
+      "latency_ms": 1217.8,
+      "content": "{\"x\": 257, \"y\": 110}",
+      "error": null,
+      "retries": 0,
+      "prompt_tokens": 1019,
+      "kind": "point",
+      "pred_grid": [
+        257,
+        110
+      ],
+      "pred_px": [
+        263.2,
+        84.5
+      ],
+      "hit": true,
+      "dist_px": 1.0
+    },
+    {
+      "id": "P48",
+      "scene": "format",
+      "res": "R2",
+      "size": "1920x1080",
+      "theme": "light",
+      "phrase": "the button to insert a hyperlink",
+      "phrase_type": "descriptive",
+      "target": "fmt_link",
+      "box": [
+        565,
+        88,
+        600,
+        123
+      ],
+      "size_class": "small",
+      "status": 200,
+      "latency_ms": 1522.5,
+      "content": "{\"x\": 303, \"y\": 96}",
+      "error": null,
+      "retries": 0,
+      "prompt_tokens": 2292,
+      "kind": "point",
+      "pred_grid": [
+        303,
+        96
+      ],
+      "pred_px": [
+        581.8,
+        103.7
+      ],
+      "hit": true,
+      "dist_px": 2.0
+    },
+    {
+      "id": "P49",
+      "scene": "explorer",
+      "res": "R1",
+      "size": "1280x800",
+      "theme": "light",
+      "phrase": "the file named budget_2026.xlsx",
+      "phrase_type": "exact",
+      "target": "file_budget_2026",
+      "box": [
+        232,
+        214,
+        562,
+        242
+      ],
+      "size_class": "normal",
+      "status": 200,
+      "latency_ms": 1305.2,
+      "content": "{\"x\": 248, \"y\": 286}",
+      "error": null,
+      "retries": 0,
+      "prompt_tokens": 1256,
+      "kind": "point",
+      "pred_grid": [
+        248,
+        286
+      ],
+      "pred_px": [
+        317.4,
+        228.8
+      ],
+      "hit": true,
+      "dist_px": 79.6
+    },
+    {
+      "id": "P50",
+      "scene": "explorer",
+      "res": "R2",
+      "size": "1920x1080",
+      "theme": "dark",
+      "phrase": "the fourth file in the list",
+      "phrase_type": "positional",
+      "target": "file_client_list",
+      "box": [
+        290,
+        303,
+        702,
+        338
+      ],
+      "size_class": "normal",
+      "status": 200,
+      "latency_ms": 1560.5,
+      "content": "{\"x\": 318, \"y\": 329}",
+      "error": null,
+      "retries": 0,
+      "prompt_tokens": 2292,
+      "kind": "point",
+      "pred_grid": [
+        318,
+        329
+      ],
+      "pred_px": [
+        610.6,
+        355.3
+      ],
+      "hit": false,
+      "dist_px": 119.7
+    },
+    {
+      "id": "P51",
+      "scene": "explorer",
+      "res": "R3",
+      "size": "2560x1440",
+      "theme": "light",
+      "phrase": "the PDF file",
+      "phrase_type": "descriptive",
+      "target": "file_contract_signed",
+      "box": [
+        348,
+        405,
+        843,
+        447
+      ],
+      "size_class": "normal",
+      "status": 200,
+      "latency_ms": 2108.1,
+      "content": "{\"x\": 457, \"y\": 297}",
+      "error": null,
+      "retries": 0,
+      "prompt_tokens": 3849,
+      "kind": "point",
+      "pred_grid": [
+        457,
+        297
+      ],
+      "pred_px": [
+        1169.9,
+        427.7
+      ],
+      "hit": false,
+      "dist_px": 574.4
+    },
+    {
+      "id": "P52",
+      "scene": "explorer",
+      "res": "R4",
+      "size": "1024x768",
+      "theme": "dark",
+      "phrase": "the Downloads folder in the navigation pane",
+      "phrase_type": "exact",
+      "target": "nav_downloads",
+      "box": [
+        4,
+        230,
+        216,
+        260
+      ],
+      "size_class": "normal",
+      "status": 200,
+      "latency_ms": 1207.1,
+      "content": "{\"x\": 112, \"y\": 322}",
+      "error": null,
+      "retries": 0,
+      "prompt_tokens": 1021,
+      "kind": "point",
+      "pred_grid": [
+        112,
+        322
+      ],
+      "pred_px": [
+        114.7,
+        247.3
+      ],
+      "hit": true,
+      "dist_px": 5.2
+    },
+    {
+      "id": "P53",
+      "scene": "toolbar",
+      "res": "R2",
+      "size": "1920x1080",
+      "theme": "light",
+      "phrase": "the Windows Start button",
+      "phrase_type": "exact",
+      "target": "start",
+      "box": [
+        655,
+        1025,
+        705,
+        1075
+      ],
+      "size_class": "normal",
+      "status": 200,
+      "latency_ms": 1042.6,
+      "content": "{\"x\": 355, \"y\": 972}",
+      "error": null,
+      "retries": 0,
+      "prompt_tokens": 2290,
+      "kind": "point",
+      "pred_grid": [
+        355,
+        972
+      ],
+      "pred_px": [
+        681.6,
+        1049.8
+      ],
+      "hit": true,
+      "dist_px": 1.6
+    },
+    {
+      "id": "P54",
+      "scene": "settings",
+      "res": "R3",
+      "size": "2560x1440",
+      "theme": "dark",
+      "phrase": "the clock in the taskbar",
+      "phrase_type": "exact",
+      "target": "clock",
+      "box": [
+        2422,
+        1374,
+        2548,
+        1434
+      ],
+      "size_class": "normal",
+      "status": 200,
+      "latency_ms": 1093.6,
+      "content": "{\"x\": 969, \"y\": 967}",
+      "error": null,
+      "retries": 0,
+      "prompt_tokens": 3852,
+      "kind": "point",
+      "pred_grid": [
+        969,
+        967
+      ],
+      "pred_px": [
+        2480.6,
+        1392.5
+      ],
+      "hit": true,
+      "dist_px": 12.3
+    },
+    {
+      "id": "P55",
+      "scene": "browser",
+      "res": "R4",
+      "size": "1024x768",
+      "theme": "dark",
+      "phrase": "the search box on the taskbar",
+      "phrase_type": "exact",
+      "target": "taskbar_search",
+      "box": [
+        312,
+        728,
+        532,
+        760
+      ],
+      "size_class": "normal",
+      "status": 200,
+      "latency_ms": 1203.0,
+      "content": "{\"x\": 416, \"y\": 969}",
+      "error": null,
+      "retries": 0,
+      "prompt_tokens": 1021,
+      "kind": "point",
+      "pred_grid": [
+        416,
+        969
+      ],
+      "pred_px": [
+        426.0,
+        744.2
+      ],
+      "hit": true,
+      "dist_px": 4.0
+    },
+    {
+      "id": "N01",
+      "scene": "dialog",
+      "res": "R1",
+      "size": "1280x800",
+      "theme": "light",
+      "phrase": "the Delete account button",
+      "phrase_type": "negative",
+      "target": null,
+      "box": null,
+      "size_class": null,
+      "status": 200,
+      "latency_ms": 813.2,
+      "content": "{\"not_found\": true}",
+      "error": null,
+      "retries": 0,
+      "prompt_tokens": 1250,
+      "kind": "not_found",
+      "pred_grid": null,
+      "pred_px": null,
+      "hit": true,
+      "dist_px": null
+    },
+    {
+      "id": "N02",
+      "scene": "toolbar",
+      "res": "R2",
+      "size": "1920x1080",
+      "theme": "dark",
+      "phrase": "the Sign out link",
+      "phrase_type": "negative",
+      "target": null,
+      "box": null,
+      "size_class": null,
+      "status": 200,
+      "latency_ms": 589.2,
+      "content": "{\"not_found\": true}",
+      "error": null,
+      "retries": 0,
+      "prompt_tokens": 2290,
+      "kind": "not_found",
+      "pred_grid": null,
+      "pred_px": null,
+      "hit": true,
+      "dist_px": null
+    },
+    {
+      "id": "N03",
+      "scene": "form",
+      "res": "R3",
+      "size": "2560x1440",
+      "theme": "light",
+      "phrase": "the Play video button",
+      "phrase_type": "negative",
+      "target": null,
+      "box": null,
+      "size_class": null,
+      "status": 200,
+      "latency_ms": 612.5,
+      "content": "{\"not_found\": true}",
+      "error": null,
+      "retries": 0,
+      "prompt_tokens": 3850,
+      "kind": "not_found",
+      "pred_grid": null,
+      "pred_px": null,
+      "hit": true,
+      "dist_px": null
+    },
+    {
+      "id": "N04",
+      "scene": "settings",
+      "res": "R1",
+      "size": "1280x800",
+      "theme": "light",
+      "phrase": "the Uninstall button",
+      "phrase_type": "negative",
+      "target": null,
+      "box": null,
+      "size_class": null,
+      "status": 200,
+      "latency_ms": 861.7,
+      "content": "{\"not_found\": true}",
+      "error": null,
+      "retries": 0,
+      "prompt_tokens": 1250,
+      "kind": "not_found",
+      "pred_grid": null,
+      "pred_px": null,
+      "hit": true,
+      "dist_px": null
+    },
+    {
+      "id": "N05",
+      "scene": "browser",
+      "res": "R2",
+      "size": "1920x1080",
+      "theme": "light",
+      "phrase": "the Download PDF button",
+      "phrase_type": "negative",
+      "target": null,
+      "box": null,
+      "size_class": null,
+      "status": 200,
+      "latency_ms": 595.0,
+      "content": "{\"not_found\": true}",
+      "error": null,
+      "retries": 0,
+      "prompt_tokens": 2290,
+      "kind": "not_found",
+      "pred_grid": null,
+      "pred_px": null,
+      "hit": true,
+      "dist_px": null
+    },
+    {
+      "id": "N06",
+      "scene": "menu",
+      "res": "R4",
+      "size": "1024x768",
+      "theme": "dark",
+      "phrase": "the Share menu item",
+      "phrase_type": "negative",
+      "target": null,
+      "box": null,
+      "size_class": null,
+      "status": 200,
+      "latency_ms": 722.8,
+      "content": "{\"not_found\": true}",
+      "error": null,
+      "retries": 0,
+      "prompt_tokens": 1018,
+      "kind": "not_found",
+      "pred_grid": null,
+      "pred_px": null,
+      "hit": true,
+      "dist_px": null
+    },
+    {
+      "id": "N07",
+      "scene": "format",
+      "res": "R1",
+      "size": "1280x800",
+      "theme": "dark",
+      "phrase": "the Strikethrough button",
+      "phrase_type": "negative",
+      "target": null,
+      "box": null,
+      "size_class": null,
+      "status": 200,
+      "latency_ms": 1281.3,
+      "content": "{\"x\": 309, \"y\": 105}",
+      "error": null,
+      "retries": 0,
+      "prompt_tokens": 1252,
+      "kind": "point",
+      "pred_grid": [
+        309,
+        105
+      ],
+      "pred_px": [
+        395.5,
+        84.0
+      ],
+      "hit": false,
+      "dist_px": null
+    },
+    {
+      "id": "N08",
+      "scene": "explorer",
+      "res": "R2",
+      "size": "1920x1080",
+      "theme": "light",
+      "phrase": "the file named vacation_photos.zip",
+      "phrase_type": "negative",
+      "target": null,
+      "box": null,
+      "size_class": null,
+      "status": 200,
+      "latency_ms": 1125.3,
+      "content": "{\"not_found\": true}",
+      "error": null,
+      "retries": 0,
+      "prompt_tokens": 2292,
+      "kind": "not_found",
+      "pred_grid": null,
+      "pred_px": null,
+      "hit": true,
+      "dist_px": null
+    },
+    {
+      "id": "N09",
+      "scene": "corners",
+      "res": "R3",
+      "size": "2560x1440",
+      "theme": "light",
+      "phrase": "the red Emergency Stop button",
+      "phrase_type": "negative",
+      "target": null,
+      "box": null,
+      "size_class": null,
+      "status": 200,
+      "latency_ms": 671.4,
+      "content": "{\"not_found\": true}",
+      "error": null,
+      "retries": 0,
+      "prompt_tokens": 3851,
+      "kind": "not_found",
+      "pred_grid": null,
+      "pred_px": null,
+      "hit": true,
+      "dist_px": null
+    },
+    {
+      "id": "N10",
+      "scene": "dialog",
+      "res": "R4",
+      "size": "1024x768",
+      "theme": "dark",
+      "phrase": "the Retry button",
+      "phrase_type": "negative",
+      "target": null,
+      "box": null,
+      "size_class": null,
+      "status": 200,
+      "latency_ms": 739.2,
+      "content": "{\"not_found\": true}",
+      "error": null,
+      "retries": 0,
+      "prompt_tokens": 1017,
+      "kind": "not_found",
+      "pred_grid": null,
+      "pred_px": null,
+      "hit": true,
+      "dist_px": null
+    }
+  ],
+  "determinism": {
+    "P01": {
+      "outputs": [
+        "{\"x\": 434, \"y\": 550}",
+        "{\"x\": 434, \"y\": 550}",
+        "{\"x\": 434, \"y\": 550}",
+        "{\"x\": 434, \"y\": 550}",
+        "{\"x\": 434, \"y\": 550}",
+        "{\"x\": 434, \"y\": 550}"
+      ],
+      "identical": true
+    },
+    "P25": {
+      "outputs": [
+        "{\"x\": 14, \"y\": 71}",
+        "{\"x\": 14, \"y\": 71}",
+        "{\"x\": 14, \"y\": 71}",
+        "{\"x\": 14, \"y\": 71}",
+        "{\"x\": 14, \"y\": 71}",
+        "{\"x\": 14, \"y\": 71}"
+      ],
+      "identical": true
+    },
+    "N01": {
+      "outputs": [
+        "{\"not_found\": true}",
+        "{\"not_found\": true}",
+        "{\"not_found\": true}",
+        "{\"not_found\": true}",
+        "{\"not_found\": true}",
+        "{\"not_found\": true}"
+      ],
+      "identical": true
+    }
+  },
+  "client": {
+    "offline_checks": {
+      "body_equals_contract_with_jpeg_mime": true,
+      "prompt_equals_contract": true,
+      "image_mime_sent_by_client": "data:image/jpeg;base64,",
+      "scaling_examples": {
+        "0,0@1280x720": [
+          0,
+          0
+        ],
+        "500,500@1280x720": [
+          640,
+          360
+        ],
+        "1000,1000@1280x720": [
+          1279,
+          719
+        ],
+        "999,1@1280x800": [
+          1278,
+          0
+        ]
+      }
+    },
+    "raw_vs_client": [
+      {
+        "id": "P01",
+        "frame": "1280x800",
+        "client_point": [
+          555,
+          440
+        ],
+        "client_error": null,
+        "raw_content": "{\"x\": 434, \"y\": 550}",
+        "raw_expected_px": [
+          555.52,
+          440.0
+        ],
+        "client_ms": 2610.6,
+        "raw_ms": 1038.4,
+        "max_abs_diff_px": 0.52,
+        "match": true
+      },
+      {
+        "id": "P04",
+        "frame": "1024x768",
+        "client_point": [
+          718,
+          281
+        ],
+        "client_error": null,
+        "raw_content": "{\"x\": 702, \"y\": 366}",
+        "raw_expected_px": [
+          718.848,
+          281.088
+        ],
+        "client_ms": 1222.3,
+        "raw_ms": 1048.0,
+        "max_abs_diff_px": 0.85,
+        "match": true
+      },
+      {
+        "id": "P24",
+        "frame": "1280x800",
+        "client_point": [
+          638,
+          62
+        ],
+        "client_error": null,
+        "raw_content": "{\"x\": 499, \"y\": 78}",
+        "raw_expected_px": [
+          638.72,
+          62.4
+        ],
+        "client_ms": 1319.8,
+        "raw_ms": 1007.4,
+        "max_abs_diff_px": 0.72,
+        "match": true
+      },
+      {
+        "id": "P44",
+        "frame": "1280x800",
+        "client_point": [
+          232,
+          84
+        ],
+        "client_error": null,
+        "raw_content": "{\"x\": 182, \"y\": 105}",
+        "raw_expected_px": [
+          232.96,
+          84.0
+        ],
+        "client_ms": 1286.2,
+        "raw_ms": 1024.2,
+        "max_abs_diff_px": 0.96,
+        "match": true
+      },
+      {
+        "id": "P25",
+        "frame": "1280x720",
+        "client_point": [
+          17,
+          51
+        ],
+        "client_error": null,
+        "raw_content": "{\"x\": 14, \"y\": 71}",
+        "raw_expected_px": [
+          17.92,
+          51.12
+        ],
+        "client_ms": 1186.1,
+        "raw_ms": 937.9,
+        "max_abs_diff_px": 0.92,
+        "match": true
+      },
+      {
+        "id": "P46",
+        "frame": "1280x720",
+        "client_point": [
+          296,
+          63
+        ],
+        "client_error": null,
+        "raw_content": "{\"x\": 232, \"y\": 88}",
+        "raw_expected_px": [
+          296.96,
+          63.36
+        ],
+        "client_ms": 1194.0,
+        "raw_ms": 969.5,
+        "max_abs_diff_px": 0.96,
+        "match": true
+      },
+      {
+        "id": "N01",
+        "frame": "1280x800",
+        "client_point": null,
+        "client_error": null,
+        "raw_content": "{\"not_found\": true}",
+        "raw_expected_px": null,
+        "client_ms": 580.7,
+        "raw_ms": 580.6,
+        "match": true
+      },
+      {
+        "id": "N05",
+        "frame": "1280x720",
+        "client_point": null,
+        "client_error": null,
+        "raw_content": "{\"not_found\": true}",
+        "raw_expected_px": null,
+        "client_ms": 564.8,
+        "raw_ms": 559.1,
+        "match": true
+      }
+    ],
+    "production_pipeline": [
+      {
+        "id": "P02",
+        "res": "R2",
+        "theme": "dark",
+        "size_class": "normal",
+        "phrase_type": "descriptive",
+        "frame": "1280x720",
+        "box_frame": [
+          620.7,
+          379.3,
+          712.7,
+          406.0
+        ],
+        "point": [
+          668,
+          393
+        ],
+        "error": null,
+        "hit": true,
+        "fullres_hit": true,
+        "latency_ms": 1258.8
+      },
+      {
+        "id": "P03",
+        "res": "R3",
+        "theme": "light",
+        "size_class": "normal",
+        "phrase_type": "exact",
+        "frame": "1280x720",
+        "box_frame": [
+          712.0,
+          377.0,
+          794.5,
+          401.0
+        ],
+        "point": [
+          753,
+          388
+        ],
+        "error": null,
+        "hit": true,
+        "fullres_hit": true,
+        "latency_ms": 1267.1
+      },
+      {
+        "id": "P07",
+        "res": "R2",
+        "theme": "light",
+        "size_class": "normal",
+        "phrase_type": "exact",
+        "frame": "1280x720",
+        "box_frame": [
+          38.0,
+          26.7,
+          72.7,
+          50.0
+        ],
+        "point": [
+          55,
+          40
+        ],
+        "error": null,
+        "hit": true,
+        "fullres_hit": true,
+        "latency_ms": 1194.3
+      },
+      {
+        "id": "P08",
+        "res": "R3",
+        "theme": "dark",
+        "size_class": "normal",
+        "phrase_type": "descriptive",
+        "frame": "1280x720",
+        "box_frame": [
+          186.0,
+          48.0,
+          228.0,
+          90.0
+        ],
+        "point": [
+          208,
+          70
+        ],
+        "error": null,
+        "hit": true,
+        "fullres_hit": true,
+        "latency_ms": 1226.6
+      },
+      {
+        "id": "P10",
+        "res": "R2",
+        "theme": "dark",
+        "size_class": "normal",
+        "phrase_type": "exact",
+        "frame": "1280x720",
+        "box_frame": [
+          245.3,
+          26.7,
+          284.0,
+          50.0
+        ],
+        "point": [
+          264,
+          40
+        ],
+        "error": null,
+        "hit": true,
+        "fullres_hit": true,
+        "latency_ms": 1203.6
+      },
+      {
+        "id": "P11",
+        "res": "R3",
+        "theme": "light",
+        "size_class": "normal",
+        "phrase_type": "descriptive",
+        "frame": "1280x720",
+        "box_frame": [
+          321.0,
+          48.0,
+          363.0,
+          90.0
+        ],
+        "point": [
+          341,
+          69
+        ],
+        "error": null,
+        "hit": true,
+        "fullres_hit": true,
+        "latency_ms": 1217.0
+      },
+      {
+        "id": "P13",
+        "res": "R2",
+        "theme": "dark",
+        "size_class": "normal",
+        "phrase_type": "positional",
+        "frame": "1280x720",
+        "box_frame": [
+          426.7,
+          414.7,
+          579.3,
+          434.7
+        ],
+        "point": [
+          435,
+          424
+        ],
+        "error": null,
+        "hit": true,
+        "fullres_hit": true,
+        "latency_ms": 1364.3
+      },
+      {
+        "id": "P14",
+        "res": "R3",
+        "theme": "light",
+        "size_class": "normal",
+        "phrase_type": "descriptive",
+        "frame": "1280x720",
+        "box_frame": [
+          448.0,
+          305.0,
+          832.0,
+          329.0
+        ],
+        "point": [
+          638,
+          318
+        ],
+        "error": null,
+        "hit": true,
+        "fullres_hit": true,
+        "latency_ms": 1246.6
+      },
+      {
+        "id": "P17",
+        "res": "R3",
+        "theme": "dark",
+        "size_class": "normal",
+        "phrase_type": "positional",
+        "frame": "1280x720",
+        "box_frame": [
+          448.0,
+          353.0,
+          832.0,
+          377.0
+        ],
+        "point": [
+          640,
+          365
+        ],
+        "error": null,
+        "hit": true,
+        "fullres_hit": true,
+        "latency_ms": 1269.7
+      },
+      {
+        "id": "P18",
+        "res": "R2",
+        "theme": "light",
+        "size_class": "normal",
+        "phrase_type": "exact",
+        "frame": "1280x720",
+        "box_frame": [
+          6.7,
+          215.3,
+          234.7,
+          245.3
+        ],
+        "point": [
+          130,
+          230
+        ],
+        "error": null,
+        "hit": true,
+        "fullres_hit": true,
+        "latency_ms": 1251.7
+      },
+      {
+        "id": "P20",
+        "res": "R3",
+        "theme": "light",
+        "size_class": "normal",
+        "phrase_type": "positional",
+        "frame": "1280x720",
+        "box_frame": [
+          6.0,
+          247.5,
+          211.5,
+          274.5
+        ],
+        "point": [
+          110,
+          288
+        ],
+        "error": null,
+        "hit": false,
+        "fullres_hit": false,
+        "latency_ms": 1211.9
+      },
+      {
+        "id": "P22",
+        "res": "R2",
+        "theme": "dark",
+        "size_class": "normal",
+        "phrase_type": "descriptive",
+        "frame": "1280x720",
+        "box_frame": [
+          1036.7,
+          342.0,
+          1236.7,
+          368.7
+        ],
+        "point": [
+          1135,
+          355
+        ],
+        "error": null,
+        "hit": true,
+        "fullres_hit": true,
+        "latency_ms": 1302.0
+      },
+      {
+        "id": "P23",
+        "res": "R3",
+        "theme": "dark",
+        "size_class": "normal",
+        "phrase_type": "exact",
+        "frame": "1280x720",
+        "box_frame": [
+          1073.0,
+          104.0,
+          1244.0,
+          122.0
+        ],
+        "point": [
+          1159,
+          115
+        ],
+        "error": null,
+        "hit": true,
+        "fullres_hit": true,
+        "latency_ms": 1248.9
+      },
+      {
+        "id": "P25",
+        "res": "R2",
+        "theme": "light",
+        "size_class": "small",
+        "phrase_type": "exact",
+        "frame": "1280x720",
+        "box_frame": [
+          6.7,
+          38.7,
+          33.3,
+          65.3
+        ],
+        "point": [
+          17,
+          51
+        ],
+        "error": null,
+        "hit": true,
+        "fullres_hit": true,
+        "latency_ms": 936.3
+      },
+      {
+        "id": "P26",
+        "res": "R3",
+        "theme": "dark",
+        "size_class": "small",
+        "phrase_type": "descriptive",
+        "frame": "1280x720",
+        "box_frame": [
+          60.0,
+          34.5,
+          84.0,
+          58.5
+        ],
+        "point": [
+          70,
+          46
+        ],
+        "error": null,
+        "hit": true,
+        "fullres_hit": true,
+        "latency_ms": 1190.7
+      },
+      {
+        "id": "P28",
+        "res": "R2",
+        "theme": "dark",
+        "size_class": "normal",
+        "phrase_type": "positional",
+        "frame": "1280x720",
+        "box_frame": [
+          191.3,
+          5.3,
+          374.7,
+          33.3
+        ],
+        "point": [
+          239,
+          20
+        ],
+        "error": null,
+        "hit": true,
+        "fullres_hit": true,
+        "latency_ms": 1192.0
+      },
+      {
+        "id": "P30",
+        "res": "R3",
+        "theme": "light",
+        "size_class": "normal",
+        "phrase_type": "exact",
+        "frame": "1280x720",
+        "box_frame": [
+          1190.0,
+          75.0,
+          1257.5,
+          99.0
+        ],
+        "point": [
+          1222,
+          87
+        ],
+        "error": null,
+        "hit": true,
+        "fullres_hit": true,
+        "latency_ms": 1242.3
+      },
+      {
+        "id": "P31",
+        "res": "R2",
+        "theme": "light",
+        "size_class": "small",
+        "phrase_type": "descriptive",
+        "frame": "1280x720",
+        "box_frame": [
+          566.0,
+          8.0,
+          589.3,
+          31.3
+        ],
+        "point": [
+          578,
+          20
+        ],
+        "error": null,
+        "hit": true,
+        "fullres_hit": true,
+        "latency_ms": 984.0
+      },
+      {
+        "id": "P33",
+        "res": "R2",
+        "theme": "dark",
+        "size_class": "normal",
+        "phrase_type": "exact",
+        "frame": "1280x720",
+        "box_frame": [
+          8.7,
+          360.0,
+          227.3,
+          381.3
+        ],
+        "point": [
+          130,
+          370
+        ],
+        "error": null,
+        "hit": true,
+        "fullres_hit": true,
+        "latency_ms": 1330.9
+      },
+      {
+        "id": "P34",
+        "res": "R3",
+        "theme": "light",
+        "size_class": "normal",
+        "phrase_type": "descriptive",
+        "frame": "1280x720",
+        "box_frame": [
+          7.5,
+          237.5,
+          204.0,
+          257.0
+        ],
+        "point": [
+          110,
+          247
+        ],
+        "error": null,
+        "hit": true,
+        "fullres_hit": true,
+        "latency_ms": 1219.3
+      },
+      {
+        "id": "P36",
+        "res": "R2",
+        "theme": "light",
+        "size_class": "normal",
+        "phrase_type": "descriptive",
+        "frame": "1280x720",
+        "box_frame": [
+          8.7,
+          217.3,
+          227.3,
+          238.7
+        ],
+        "point": [
+          130,
+          231
+        ],
+        "error": null,
+        "hit": true,
+        "fullres_hit": true,
+        "latency_ms": 1244.2
+      },
+      {
+        "id": "P38",
+        "res": "R2",
+        "theme": "dark",
+        "size_class": "small",
+        "phrase_type": "descriptive",
+        "frame": "1280x720",
+        "box_frame": [
+          1243.3,
+          5.3,
+          1273.3,
+          35.3
+        ],
+        "point": [
+          1258,
+          20
+        ],
+        "error": null,
+        "hit": true,
+        "fullres_hit": true,
+        "latency_ms": 1217.0
+      },
+      {
+        "id": "P39",
+        "res": "R3",
+        "theme": "light",
+        "size_class": "normal",
+        "phrase_type": "exact",
+        "frame": "1280x720",
+        "box_frame": [
+          6.0,
+          690.0,
+          73.5,
+          714.0
+        ],
+        "point": [
+          42,
+          702
+        ],
+        "error": null,
+        "hit": true,
+        "fullres_hit": true,
+        "latency_ms": 1213.6
+      },
+      {
+        "id": "P41",
+        "res": "R2",
+        "theme": "light",
+        "size_class": "normal",
+        "phrase_type": "exact",
+        "frame": "1280x720",
+        "box_frame": [
+          1213.3,
+          345.3,
+          1274.7,
+          375.3
+        ],
+        "point": [
+          1242,
+          360
+        ],
+        "error": null,
+        "hit": true,
+        "fullres_hit": true,
+        "latency_ms": 1333.1
+      },
+      {
+        "id": "P43",
+        "res": "R3",
+        "theme": "dark",
+        "size_class": "normal",
+        "phrase_type": "exact",
+        "frame": "1280x720",
+        "box_frame": [
+          602.5,
+          6.0,
+          677.5,
+          30.0
+        ],
+        "point": [
+          640,
+          17
+        ],
+        "error": null,
+        "hit": true,
+        "fullres_hit": true,
+        "latency_ms": 1198.7
+      },
+      {
+        "id": "P45",
+        "res": "R2",
+        "theme": "dark",
+        "size_class": "small",
+        "phrase_type": "exact",
+        "frame": "1280x720",
+        "box_frame": [
+          234.0,
+          58.7,
+          257.3,
+          82.0
+        ],
+        "point": [
+          248,
+          70
+        ],
+        "error": null,
+        "hit": true,
+        "fullres_hit": true,
+        "latency_ms": 1217.6
+      },
+      {
+        "id": "P46",
+        "res": "R3",
+        "theme": "light",
+        "size_class": "small",
+        "phrase_type": "descriptive",
+        "frame": "1280x720",
+        "box_frame": [
+          285.0,
+          52.5,
+          306.0,
+          73.5
+        ],
+        "point": [
+          296,
+          63
+        ],
+        "error": null,
+        "hit": true,
+        "fullres_hit": true,
+        "latency_ms": 981.3
+      },
+      {
+        "id": "P48",
+        "res": "R2",
+        "theme": "light",
+        "size_class": "small",
+        "phrase_type": "descriptive",
+        "frame": "1280x720",
+        "box_frame": [
+          376.7,
+          58.7,
+          400.0,
+          82.0
+        ],
+        "point": [
+          387,
+          70
+        ],
+        "error": null,
+        "hit": true,
+        "fullres_hit": true,
+        "latency_ms": 1248.3
+      },
+      {
+        "id": "P50",
+        "res": "R2",
+        "theme": "dark",
+        "size_class": "normal",
+        "phrase_type": "positional",
+        "frame": "1280x720",
+        "box_frame": [
+          193.3,
+          202.0,
+          468.0,
+          225.3
+        ],
+        "point": [
+          258,
+          214
+        ],
+        "error": null,
+        "hit": true,
+        "fullres_hit": false,
+        "latency_ms": 1371.8
+      },
+      {
+        "id": "P51",
+        "res": "R3",
+        "theme": "light",
+        "size_class": "normal",
+        "phrase_type": "descriptive",
+        "frame": "1280x720",
+        "box_frame": [
+          174.0,
+          202.5,
+          421.5,
+          223.5
+        ],
+        "point": [
+          584,
+          215
+        ],
+        "error": null,
+        "hit": false,
+        "fullres_hit": false,
+        "latency_ms": 1262.8
+      },
+      {
+        "id": "P53",
+        "res": "R2",
+        "theme": "light",
+        "size_class": "normal",
+        "phrase_type": "exact",
+        "frame": "1280x720",
+        "box_frame": [
+          436.7,
+          683.3,
+          470.0,
+          716.7
+        ],
+        "point": [
+          454,
+          699
+        ],
+        "error": null,
+        "hit": true,
+        "fullres_hit": true,
+        "latency_ms": 1120.5
+      },
+      {
+        "id": "P54",
+        "res": "R3",
+        "theme": "dark",
+        "size_class": "normal",
+        "phrase_type": "exact",
+        "frame": "1280x720",
+        "box_frame": [
+          1211.0,
+          687.0,
+          1274.0,
+          717.0
+        ],
+        "point": [
+          1235,
+          701
+        ],
+        "error": null,
+        "hit": true,
+        "fullres_hit": true,
+        "latency_ms": 1134.9
+      }
+    ],
+    "production_hit_rate": {
+      "n": 32,
+      "hits": 30,
+      "rate": 0.938
+    }
+  },
+  "robustness": [
+    {
+      "name": "tiny_200x150",
+      "note": "200x150 PNG",
+      "status": 200,
+      "kind": "point",
+      "content": "{\"x\": 759, \"y\": 721}",
+      "error": null,
+      "latency_ms": 1342.2,
+      "prompt_tokens": 319,
+      "pred_px": [
+        151.8,
+        108.2
+      ],
+      "hit": true,
+      "dist_px": 6.9
+    },
+    {
+      "name": "4k_3840x2160",
+      "note": "3840x2160 PNG (token-limit probe)",
+      "status": 400,
+      "kind": null,
+      "content": null,
+      "error": "{\"error\":{\"message\":\"Input length (8412) exceeds model's maximum context length (8192).\",\"type\":\"BadRequestError\",\"param\":null,\"code\":400}}",
+      "latency_ms": 1092.9,
+      "prompt_tokens": null
+    },
+    {
+      "name": "jpeg_P06",
+      "note": "same image as P06 as JPEG q70 (PNG gave {\"x\": 170, \"y\": 116})",
+      "status": 200,
+      "kind": "point",
+      "content": "{\"x\": 171, \"y\": 115}",
+      "error": null,
+      "latency_ms": 1286.9,
+      "prompt_tokens": 1252,
+      "pred_px": [
+        218.9,
+        92.0
+      ],
+      "hit": true,
+      "dist_px": 2.9,
+      "same_as_png": false
+    },
+    {
+      "name": "jpeg_P24",
+      "note": "same image as P24 as JPEG q70 (PNG gave {\"x\": 499, \"y\": 78})",
+      "status": 200,
+      "kind": "point",
+      "content": "{\"x\": 499, \"y\": 78}",
+      "error": null,
+      "latency_ms": 1049.2,
+      "prompt_tokens": 1249,
+      "pred_px": [
+        638.7,
+        62.4
+      ],
+      "hit": true,
+      "dist_px": 9.7,
+      "same_as_png": true
+    },
+    {
+      "name": "empty_target",
+      "note": "empty target phrase",
+      "status": 200,
+      "kind": "point",
+      "content": "{\"x\": 637, \"y\": 970}",
+      "error": null,
+      "latency_ms": 1035.7,
+      "prompt_tokens": 1245
+    },
+    {
+      "name": "whitespace_target",
+      "note": "whitespace-only target phrase",
+      "status": 200,
+      "kind": "point",
+      "content": "{\"x\": 637, \"y\": 970}",
+      "error": null,
+      "latency_ms": 1037.1,
+      "prompt_tokens": 1245
+    },
+    {
+      "name": "invalid_base64",
+      "note": "corrupt image data URL",
+      "status": 400,
+      "kind": null,
+      "content": null,
+      "error": "{\"error\":{\"message\":\"Non-base64 digit found\",\"type\":\"BadRequestError\",\"param\":null,\"code\":400}}",
+      "latency_ms": 221.3,
+      "prompt_tokens": null
+    },
+    {
+      "name": "three_images",
+      "note": "3 images (documented max 2)",
+      "status": 400,
+      "kind": null,
+      "content": null,
+      "error": "{\"error\":{\"message\":\"At most 2 image(s) may be provided in one prompt. (parameter=image)\",\"type\":\"BadRequestError\",\"param\":\"image\",\"code\":400}}",
+      "latency_ms": 247.9,
+      "prompt_tokens": null
+    }
+  ],
+  "burst": {
+    "n": 16,
+    "concurrency": 4,
+    "wall_ms": 7198.4,
+    "sequential_sum_ms": 20449.2,
+    "burst_latency": {
+      "n": 16,
+      "p50": 1768.3,
+      "p90": 2445.2,
+      "p99": 2461.6,
+      "max": 2462.0,
+      "mean": 1677.1
+    },
+    "sequential_latency_same_cases": {
+      "n": 16,
+      "p50": 1259.0,
+      "p90": 1359.8,
+      "p99": 2104.4,
+      "max": 2234.7,
+      "mean": 1278.1
+    },
+    "outputs_identical_to_sequential": 14,
+    "diffs": [
+      {
+        "id": "P12",
+        "seq": "{\"x\": 500, \"y\": 350}",
+        "burst": "{\"x\": 499, \"y\": 350}"
+      },
+      {
+        "id": "P16",
+        "seq": "{\"x\": 307, \"y\": 637}",
+        "burst": "{\"x\": 306, \"y\": 638}"
+      }
+    ],
+    "errors": 0
+  },
+  "real_screen": {
+    "monitor": "1920x1080",
+    "frame": "1280x720",
+    "targets": [
+      {
+        "target": "the Windows Start button",
+        "status": 200,
+        "content": "{\"x\": 19, \"y\": 974}",
+        "latency_ms": 1232.2,
+        "screen_px": [
+          36,
+          1052
+        ],
+        "plausible": true
+      },
+      {
+        "target": "the search box on the taskbar",
+        "status": 200,
+        "content": "{\"x\": 50, \"y\": 974}",
+        "latency_ms": 1006.3,
+        "screen_px": [
+          96,
+          1052
+        ],
+        "plausible": true,
+        "note": "re-scored post-run: original rule required x>5%, too strict for a left-aligned taskbar (Start predicted at x=36px)"
+      },
+      {
+        "target": "the clock in the taskbar",
+        "status": 200,
+        "content": "{\"x\": 960, \"y\": 969}",
+        "latency_ms": 1037.7,
+        "screen_px": [
+          1843,
+          1047
+        ],
+        "plausible": true
+      }
+    ]
+  },
+  "accuracy": {
+    "overall": {
+      "n": 55,
+      "hits": 51,
+      "rate": 0.927
+    },
+    "by_res": {
+      "R1": {
+        "n": 13,
+        "hits": 13,
+        "rate": 1.0
+      },
+      "R2": {
+        "n": 17,
+        "hits": 16,
+        "rate": 0.941
+      },
+      "R3": {
+        "n": 15,
+        "hits": 13,
+        "rate": 0.867
+      },
+      "R4": {
+        "n": 10,
+        "hits": 9,
+        "rate": 0.9
+      }
+    },
+    "by_theme": {
+      "dark": {
+        "n": 26,
+        "hits": 25,
+        "rate": 0.962
+      },
+      "light": {
+        "n": 29,
+        "hits": 26,
+        "rate": 0.897
+      }
+    },
+    "by_size_class": {
+      "normal": {
+        "n": 42,
+        "hits": 38,
+        "rate": 0.905
+      },
+      "small": {
+        "n": 13,
+        "hits": 13,
+        "rate": 1.0
+      }
+    },
+    "by_phrase_type": {
+      "descriptive": {
+        "n": 18,
+        "hits": 17,
+        "rate": 0.944
+      },
+      "exact": {
+        "n": 29,
+        "hits": 29,
+        "rate": 1.0
+      },
+      "positional": {
+        "n": 8,
+        "hits": 5,
+        "rate": 0.625
+      }
+    },
+    "by_scene": {
+      "browser": {
+        "n": 9,
+        "hits": 9,
+        "rate": 1.0
+      },
+      "corners": {
+        "n": 7,
+        "hits": 7,
+        "rate": 1.0
+      },
+      "dialog": {
+        "n": 5,
+        "hits": 5,
+        "rate": 1.0
+      },
+      "explorer": {
+        "n": 4,
+        "hits": 2,
+        "rate": 0.5
+      },
+      "form": {
+        "n": 6,
+        "hits": 6,
+        "rate": 1.0
+      },
+      "format": {
+        "n": 5,
+        "hits": 5,
+        "rate": 1.0
+      },
+      "menu": {
+        "n": 5,
+        "hits": 5,
+        "rate": 1.0
+      },
+      "settings": {
+        "n": 7,
+        "hits": 6,
+        "rate": 0.857
+      },
+      "toolbar": {
+        "n": 7,
+        "hits": 6,
+        "rate": 0.857
+      }
+    },
+    "dist_to_center_px": {
+      "mean": 22.1,
+      "median": 2.4
+    },
+    "dist_hits_only_median": 1.8,
+    "positives_answered_not_found": []
+  },
+  "negatives": {
+    "n": 10,
+    "true_negatives": 9,
+    "false_positives": [
+      {
+        "id": "N07",
+        "phrase": "the Strikethrough button",
+        "pred_px": [
+          395.5,
+          84.0
+        ]
+      }
+    ],
+    "false_positive_rate": 0.1
+  },
+  "schema": {
+    "responses_with_content": 112,
+    "invalid": []
+  },
+  "latency": {
+    "R4": {
+      "n": 14,
+      "p50": 1201.5,
+      "p90": 1221.0,
+      "p99": 1334.9,
+      "max": 1351.7,
+      "mean": 1133.1
+    },
+    "R1": {
+      "n": 34,
+      "p50": 1122.2,
+      "p90": 1351.9,
+      "p99": 2486.6,
+      "max": 2610.6,
+      "mean": 1118.8
+    },
+    "R2": {
+      "n": 46,
+      "p50": 1246.2,
+      "p90": 1557.6,
+      "p99": 1705.2,
+      "max": 1730.3,
+      "mean": 1228.7
+    },
+    "R3": {
+      "n": 34,
+      "p50": 1255.8,
+      "p90": 2017.3,
+      "p99": 2081.2,
+      "max": 2108.1,
+      "mean": 1487.7
+    },
+    "edge": {
+      "n": 5,
+      "p50": 1049.2,
+      "p90": 1320.1,
+      "p99": 1340.0,
+      "max": 1342.2,
+      "mean": 1150.2
+    },
+    "real": {
+      "n": 3,
+      "p50": 1037.7,
+      "p90": 1193.3,
+      "p99": 1228.3,
+      "max": 1232.2,
+      "mean": 1092.1
+    },
+    "all_sequential": {
+      "n": 136,
+      "p50": 1217.3,
+      "p90": 1959.5,
+      "p99": 2190.4,
+      "max": 2610.6,
+      "mean": 1250.3
+    }
+  },
+  "requests": {
+    "sent": 155,
+    "max_inflight_observed": 4,
+    "retries": 0,
+    "failed": [
+      {
+        "tag": "robust:4k_3840x2160",
+        "status": 400,
+        "error": "{\"error\":{\"message\":\"Input length (8412) exceeds model's maximum context length (8192).\",\"type\":\"BadRequestError\",\"param\":null,\"code\":400}}"
+      },
+      {
+        "tag": "robust:invalid_base64",
+        "status": 400,
+        "error": "{\"error\":{\"message\":\"Non-base64 digit found\",\"type\":\"BadRequestError\",\"param\":null,\"code\":400}}"
+      },
+      {
+        "tag": "robust:three_images",
+        "status": 400,
+        "error": "{\"error\":{\"message\":\"At most 2 image(s) may be provided in one prompt. (parameter=image)\",\"type\":\"BadRequestError\",\"param\":\"image\",\"code\":400}}"
+      }
+    ]
+  },
+  "failures": [
+    {
+      "id": "P09",
+      "phrase": "the fifth button in the toolbar",
+      "res": "1024x768",
+      "theme": "light",
+      "expected_box": [
+        248,
+        64,
+        304,
+        120
+      ],
+      "predicted_px": [
+        398.3,
+        93.7
+      ],
+      "kind": "point",
+      "dist_px": 122.3,
+      "error": null
+    },
+    {
+      "id": "P20",
+      "phrase": "the sixth item in the left navigation menu",
+      "res": "2560x1440",
+      "theme": "light",
+      "expected_box": [
+        12,
+        495,
+        423,
+        549
+      ],
+      "predicted_px": [
+        220.2,
+        577.4
+      ],
+      "kind": "point",
+      "dist_px": 55.5,
+      "error": null
+    },
+    {
+      "id": "P50",
+      "phrase": "the fourth file in the list",
+      "res": "1920x1080",
+      "theme": "dark",
+      "expected_box": [
+        290,
+        303,
+        702,
+        338
+      ],
+      "predicted_px": [
+        610.6,
+        355.3
+      ],
+      "kind": "point",
+      "dist_px": 119.7,
+      "error": null
+    },
+    {
+      "id": "P51",
+      "phrase": "the PDF file",
+      "res": "2560x1440",
+      "theme": "light",
+      "expected_box": [
+        348,
+        405,
+        843,
+        447
+      ],
+      "predicted_px": [
+        1169.9,
+        427.7
+      ],
+      "kind": "point",
+      "dist_px": 574.4,
+      "error": null
+    },
+    {
+      "id": "N07",
+      "phrase": "the Strikethrough button",
+      "res": "1280x800",
+      "theme": "dark",
+      "expected_box": null,
+      "predicted_px": [
+        395.5,
+        84.0
+      ],
+      "kind": "point",
+      "dist_px": null,
+      "error": null
+    }
+  ],
+  "failure_images": [
+    "C:\\Users\\naras\\dev\\skydeck\\scripts\\deixis_failures\\N07.png",
+    "C:\\Users\\naras\\dev\\skydeck\\scripts\\deixis_failures\\P09.png",
+    "C:\\Users\\naras\\dev\\skydeck\\scripts\\deixis_failures\\P20.png",
+    "C:\\Users\\naras\\dev\\skydeck\\scripts\\deixis_failures\\P20_client.png",
+    "C:\\Users\\naras\\dev\\skydeck\\scripts\\deixis_failures\\P50.png",
+    "C:\\Users\\naras\\dev\\skydeck\\scripts\\deixis_failures\\P51.png",
+    "C:\\Users\\naras\\dev\\skydeck\\scripts\\deixis_failures\\P51_client.png"
+  ]
+}
