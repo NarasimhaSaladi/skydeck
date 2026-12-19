@@ -7,6 +7,7 @@ tell agent input from real user input, like kCGEventSourceUserData on macOS.
 from __future__ import annotations
 
 import ctypes
+import re
 import time
 from ctypes import wintypes
 
@@ -117,10 +118,64 @@ def normalize_absolute(x: float, y: float, left: int, top: int, width: int, heig
     return axis(x, left, width), axis(y, top, height)
 
 
-# Pause between typed characters, each in its own SendInput call. The value the
-# Windows client measured exact in 30 of 30 runs on Windows 11 Notepad
-# (clients/windows/src/keys.rs TYPE_GAP_MS, public #939).
-TYPE_GAP_S = 0.015
+# Pause between typed characters, each in its own SendInput call. 15 ms was exact on
+# another Windows 11 PC (clients/windows/src/keys.rs TYPE_GAP_MS, public #939); on this
+# one it scrambled Notepad 4 times of 4 ("cccck rrown ox") and 30 ms did not.
+TYPE_GAP_S = 0.03
+# Text this long goes in through the clipboard instead: exact and instant where typed keys
+# were not, and an editor's autocorrect cannot rewrite it ("skydeck" became "Skydeck").
+PASTE_MIN = 2
+
+
+def _clip_swap(text: str):
+    """Put `text` on the clipboard. Returns (True, the text that was there or None), or
+    (False, None) when the clipboard holds something that could not be put back (an
+    image, files) or cannot be opened: the caller then types with keys."""
+    import win32clipboard as cb
+
+    for _ in range(5):
+        try:
+            cb.OpenClipboard()
+            break
+        except Exception:
+            time.sleep(0.03)
+    else:
+        return False, None
+    try:
+        kinds, fmt = [], cb.EnumClipboardFormats(0)
+        while fmt:
+            kinds.append(fmt)
+            fmt = cb.EnumClipboardFormats(fmt)
+        if kinds and 13 not in kinds:
+            return False, None
+        old = cb.GetClipboardData(13) if 13 in kinds else None
+        cb.EmptyClipboard()
+        cb.SetClipboardData(13, text)
+        try:  # keep what the agent types out of the clipboard history (Win+V) and its cloud sync
+            cb.SetClipboardData(cb.RegisterClipboardFormat("ExcludeClipboardContentFromMonitorProcessing"), b"\0\0\0\0")
+        except Exception:
+            pass
+        return True, old
+    except Exception:
+        return False, None
+    finally:
+        cb.CloseClipboard()
+
+
+def _clip_restore(old) -> None:
+    import win32clipboard as cb
+
+    try:
+        cb.OpenClipboard()
+        try:
+            cb.EmptyClipboard()
+            if old is not None:
+                cb.SetClipboardData(13, old)
+        finally:
+            cb.CloseClipboard()
+    except Exception:
+        pass
+
 
 # Canonical key names from act/keys.py -> Windows virtual-key codes.
 VK_NAMES: dict[str, int] = {}
@@ -202,6 +257,7 @@ class WindowsBackend:
 
     def __init__(self) -> None:
         ensure_dpi_aware()
+        self.paste = True  # long text goes in by clipboard paste (see PASTE_MIN)
         self._user32 = ctypes.WinDLL("user32", use_last_error=True)
         self._user32.SendInput.argtypes = [wintypes.UINT, ctypes.POINTER(INPUT), ctypes.c_int]
         self._user32.SendInput.restype = wintypes.UINT
@@ -281,22 +337,56 @@ class WindowsBackend:
             # records dropped and repeated characters in Windows 11 Notepad while
             # SendInput accepted every record. A surrogate pair stays in one call.
             text = (e.text or "").replace("\r\n", "\n")
-            for n, ch in enumerate(text):
-                if n:
-                    time.sleep(TYPE_GAP_S)
-                inputs = []
-                vk = VK_NAMES["return"] if ch in ("\n", "\r") else VK_NAMES["tab"] if ch == "\t" else None
-                if vk is not None:
-                    inputs.extend(self._vk_inputs(vk, up=False))
-                    inputs.extend(self._vk_inputs(vk, up=True))
-                else:
-                    units = ch.encode("utf-16-le")
-                    for i in range(0, len(units), 2):
-                        code_unit = units[i] | (units[i + 1] << 8)
-                        inputs.append(_key_input(scan=code_unit, flags=KEYEVENTF_UNICODE))
-                        inputs.append(_key_input(scan=code_unit, flags=KEYEVENTF_UNICODE | KEYEVENTF_KEYUP))
-                self._dispatch(inputs)
+            if getattr(self, "paste", False) and not e.flags:
+                # Plain runs are pasted; line breaks and tabs stay real keys, so a text that
+                # ends in Return still submits a form.
+                for part in re.split(r"([\n\r\t]+)", text):
+                    if len(part) >= PASTE_MIN and part[0] not in "\n\r\t" and self._paste(part):
+                        continue
+                    self._type_keys(part)
+                if text:
+                    time.sleep(0.004)
+                return
+            self._type_keys(text)
             if text:
                 time.sleep(0.004)
             return
         raise ValueError(f"unknown event kind {e.kind}")
+
+    def _paste(self, text: str) -> bool:
+        """Insert `text` with Ctrl+V and put the user's clipboard text back. False when the
+        clipboard could not be borrowed: the caller types it with keys."""
+        ok, old = _clip_swap(text)
+        if not ok:
+            return False
+        try:
+            # Ctrl, then V, each given a moment: sent in one burst right after another key
+            # (the Return between two lines), Notepad saw a bare "v".
+            ctrl, v = VK_NAMES["control"], VK_NAMES["v"]
+            time.sleep(0.03)
+            self._dispatch(self._vk_inputs(ctrl, up=False))
+            time.sleep(0.02)
+            self._dispatch(self._vk_inputs(v, up=False) + self._vk_inputs(v, up=True))
+            time.sleep(0.02)
+            self._dispatch(self._vk_inputs(ctrl, up=True))
+            time.sleep(0.15)  # the app reads the clipboard after the key arrives
+        finally:
+            _clip_restore(old)
+        return True
+
+    def _type_keys(self, text: str) -> None:
+        for n, ch in enumerate(text):
+            if n:
+                time.sleep(TYPE_GAP_S)
+            inputs = []
+            vk = VK_NAMES["return"] if ch in ("\n", "\r") else VK_NAMES["tab"] if ch == "\t" else None
+            if vk is not None:
+                inputs.extend(self._vk_inputs(vk, up=False))
+                inputs.extend(self._vk_inputs(vk, up=True))
+            else:
+                units = ch.encode("utf-16-le")
+                for i in range(0, len(units), 2):
+                    code_unit = units[i] | (units[i + 1] << 8)
+                    inputs.append(_key_input(scan=code_unit, flags=KEYEVENTF_UNICODE))
+                    inputs.append(_key_input(scan=code_unit, flags=KEYEVENTF_UNICODE | KEYEVENTF_KEYUP))
+            self._dispatch(inputs)

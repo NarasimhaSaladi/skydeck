@@ -203,7 +203,7 @@ def test_typing_sends_one_character_per_call_with_the_measured_pause(monkeypatch
     assert sends == list("hi there")
     pauses = [x for kind, x in log if kind == "sleep"]
     assert pauses == [W.TYPE_GAP_S] * 7 + [0.004]  # between characters, then the settle
-    assert W.TYPE_GAP_S == 0.015
+    assert W.TYPE_GAP_S == 0.03  # 15 ms scrambled Notepad on a slower PC
     # A pause sits between every two calls, never two calls in a row.
     kinds = [kind for kind, _ in log]
     assert all(a != b or a == "sleep" for a, b in zip(kinds, kinds[1:]))
@@ -345,6 +345,36 @@ def test_backend_factory_selects_by_platform():
 
     assert isinstance(make_input_backend(False), DryRunBackend)
     assert isinstance(make_input_backend(True), WindowsBackend)
+
+
+def test_text_is_pasted_and_the_clipboard_put_back_but_line_breaks_stay_keys(monkeypatch, backend):
+    # Typed keys came out scrambled and autocorrected in Windows 11 Notepad; paste was exact.
+    from freefall.act import windows as W
+    from freefall.act.events import OSEvent
+
+    b, sent = backend
+    b.paste = True
+    clip = {"now": "the user's text", "log": []}
+
+    def swap(text):
+        clip["log"].append(text)
+        old, clip["now"] = clip["now"], text
+        return True, old
+
+    monkeypatch.setattr(W, "_clip_swap", swap)
+    monkeypatch.setattr(W, "_clip_restore", lambda old: clip.update(now=old))
+    b.post(OSEvent("unicode", text="hello from skydeck\nline two"))
+    assert clip["log"] == ["hello from skydeck", "line two"] and clip["now"] == "the user's text"
+    keys = [[(i.ki.wVk, bool(i.ki.dwFlags & W.KEYEVENTF_KEYUP)) for i in batch] for batch in sent]
+    ctrl, v = W.VK_NAMES["control"], W.VK_NAMES["v"]
+    ctrl_v = [[(ctrl, False)], [(v, False), (v, True)], [(ctrl, True)]]
+    enter = [[(W.VK_NAMES["return"], False), (W.VK_NAMES["return"], True)]]
+    assert keys == ctrl_v + enter + ctrl_v  # Return is a real key: a search still submits
+    # A clipboard holding an image or files cannot be put back: the text is typed instead.
+    sent.clear()
+    monkeypatch.setattr(W, "_clip_swap", lambda text: (False, None))
+    b.post(OSEvent("unicode", text="ok"))
+    assert [chr(batch[0].ki.wScan) for batch in sent] == ["o", "k"]
 
 
 def test_unicode_newlines_and_tabs_use_virtual_keys(monkeypatch):
