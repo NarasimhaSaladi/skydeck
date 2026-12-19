@@ -255,6 +255,58 @@ def test_hands_free_fails_closed_when_the_judge_cannot_answer(monkeypatch):
     assert calls == [] and [e.kind for e in events if e.kind in ("final", "ignored")] == ["ignored"]
 
 
+def test_hands_free_reports_a_silent_mic_and_closes_it(monkeypatch):
+    import threading
+
+    closed = []
+
+    async def dead_mic():
+        try:
+            await asyncio.Event().wait()  # a stream that never delivers a chunk
+            yield b"", 16000
+        finally:
+            closed.append(True)
+
+    monkeypatch.setattr(engine, "MIC_SILENT_S", 0.1)
+    with pytest.raises(RuntimeError, match="no audio"):
+        asyncio.run(
+            engine.listen(
+                threading.Event(), ask=print, refine=print, halt=print,
+                chunks=dead_mic(), stt=_HeardAt({}), decider=Mock(),
+            )  # fmt: skip
+        )
+    assert closed == [True]
+
+
+def test_runner_keeps_a_listener_alive_that_only_a_garbage_cycle_references():
+    import gc
+    import time
+
+    from skydeck.app import Runner
+
+    cancelled = []
+
+    async def listener():
+        # Like the mic: the awaited future is reachable only through the task itself,
+        # the way PortAudio holds the stream callback outside Python.
+        box = {}
+        box["self"] = box
+        box["wait"] = asyncio.get_running_loop().create_future()
+        try:
+            await box["wait"]
+        except asyncio.CancelledError:
+            cancelled.append(True)
+            raise
+
+    runner = Runner()
+    runner.submit(listener())  # the caller keeps no handle, as the old hands-free code did
+    time.sleep(0.05)
+    gc.collect()
+    runner.close()
+    # Alive until close cancelled it; a collected task is closed with GeneratorExit instead.
+    assert cancelled == [True]
+
+
 def test_settings_never_remember_live_and_stay_in_range(tmp_path):
     from skydeck import settings
 

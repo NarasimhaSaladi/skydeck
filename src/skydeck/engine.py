@@ -130,6 +130,9 @@ class LocalSTT:
         return await asyncio.to_thread(lambda: whisper().transcribe(pcm, rate))
 
 
+MIC_SILENT_S = 5.0  # a microphone that sends nothing this long has failed
+
+
 async def listen(stop, *, ask, refine, halt, event=None, level=None, chunks=None, stt=None, decider=None):
     """Hands-free voice until `stop` (a threading.Event) is set, like Freefall's VoicePipeline:
     the mic stays open, Whisper re-reads the utterance every PARTIAL_EVERY_S, and the decision
@@ -169,7 +172,14 @@ async def listen(stop, *, ask, refine, halt, event=None, level=None, chunks=None
 
     async def until_stopped(source):
         async with aclosing(source) as mic:
-            async for pcm, rate in mic:
+            while not stop.is_set():
+                try:
+                    async with asyncio.timeout(MIC_SILENT_S):
+                        pcm, rate = await anext(mic)
+                except StopAsyncIteration:
+                    return
+                except TimeoutError:
+                    raise RuntimeError("the microphone sends no audio") from None
                 if stop.is_set():
                     return
                 if level:

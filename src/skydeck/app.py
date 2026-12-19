@@ -64,14 +64,33 @@ class Runner:
 
     def __init__(self):
         self.loop = asyncio.new_event_loop()
+        self.running = set()  # asyncio holds tasks weakly; a mic listener is a garbage cycle without this
         threading.Thread(target=self.loop.run_forever, name="skydeck-loop", daemon=True).start()
 
     def submit(self, coro):
-        return asyncio.run_coroutine_threadsafe(coro, self.loop)
+        async def held():
+            task = asyncio.current_task()
+            self.running.add(task)
+            try:
+                return await coro
+            finally:
+                self.running.discard(task)
+
+        return asyncio.run_coroutine_threadsafe(held(), self.loop)
 
     def close(self):
+        async def shutdown():
+            # Cancel what is still running (the microphone listener) so streams close cleanly.
+            tasks = [t for t in asyncio.all_tasks() if t is not asyncio.current_task()]
+            for t in tasks:
+                t.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+            await aclose_all()
+            # Whisper runs in worker threads; CUDA work still running at interpreter exit crashes it.
+            await asyncio.get_running_loop().shutdown_default_executor()
+
         try:
-            self.submit(aclose_all()).result(3)
+            self.submit(shutdown()).result(4)
         except Exception:
             pass
         self.loop.call_soon_threadsafe(self.loop.stop)
@@ -121,7 +140,7 @@ class Deck:
         self.busy = self.closing = self.live_ok = self.partial = False
         self.hotkey = hotkey
         self.job = self.snip = self.pill = self.kill = None
-        self.ears = self.brain = self.queued = self.pending = None  # hands-free: the listener's stop flag, the running Brain, the next request, early final words
+        self.ears = self.brain = self.queued = self.pending = self.listening = None  # hands-free: the listener's stop flag, the running Brain, the next request, early final words, the listener job
         self.overlay = None
         self.history = []
         self.steps = []
@@ -463,6 +482,8 @@ class Deck:
     def quit(self):
         if self.ears:
             self.ears.set()
+        if self.listening:
+            self.listening.cancel()
         if self.overlay:
             self.overlay.close()
         self.runner.close()
@@ -508,7 +529,7 @@ class Deck:
                     self.overlay.speech(False)
             self.send("voice", (ev.kind, ev.text))
 
-        job = self.runner.submit(
+        job = self.listening = self.runner.submit(
             engine.listen(
                 stop,
                 ask=lambda text, partial: self.send("ask", (text, partial)),
@@ -529,7 +550,9 @@ class Deck:
     def deafen(self, error=None):
         if self.ears:
             self.ears.set()
-        self.ears = self.queued = None
+        if self.listening:
+            self.listening.cancel()  # do not wait for the next mic chunk to notice
+        self.ears = self.queued = self.listening = None
         self.live_ok = False
         self.mic.config(image=self.icon("mic", CANOPY, 34))
         self.help.set("Ctrl + Shift + Space shows or stops")
