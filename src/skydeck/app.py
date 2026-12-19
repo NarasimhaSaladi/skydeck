@@ -243,6 +243,10 @@ class Deck:
         gear.bind("<Button-1>", lambda _: self.toggle_settings())
         self.snipper = self.chip(head, "Snip", self.capture, 52, 26)
         self.snipper.pack(side="right", padx=px(10))
+        # Whose models are in use, always in view. A click opens the settings that change it.
+        self.where = self.chip(head, "Local", self.toggle_settings, 66, 26, CARD, INK2, BG, outline=EDGE)
+        self.where.pack(side="right", padx=(px(10), 0))
+        self.badge()
         tk.Label(head, textvariable=self.status, bg=BG, fg=INK2, font=(FONT, 10)).pack(side="right")
         self.dot = tk.Canvas(head, width=px(10), height=px(10), bg=BG, highlightthickness=0)
         self.dot.pack(side="right", padx=px(6))
@@ -389,15 +393,15 @@ class Deck:
         tk.Label(f.winfo_children()[0], textvariable=self.gem_note, bg=BG, fg=INK3, font=(FONT, 8), anchor="w").pack(
             anchor="w"
         )
-        self.chip(f, "Test", self.test_gemini, 44, 28).pack(side="right")
-        self.chip(f, "Save", self.save_gemini, 44, 28).pack(side="right", padx=px(4))
+        self.chip(f, "Test", self.test_gemini, 48, 28, CARD, INK2, BG, outline=EDGE).pack(side="right")
+        self.chip(f, "Save", self.save_gemini, 56, 28, CANOPY, BG, BG, bold=True).pack(side="right", padx=px(6))
         self.gem_key = tk.Entry(
             f, show="\u2022", width=18, bg=FIELD, fg=INK, insertbackground=INK, bd=0, font=("Consolas", 10),
             highlightthickness=1, highlightbackground=EDGE, highlightcolor=CANOPY,
         )  # fmt: skip
         self.gem_key.pack(side="right", ipady=px(4))
         self.gem_key.bind("<Return>", lambda _: self.save_gemini())
-        g = row("Gemini model", "Plans, judges and points. Save applies it")
+        g = row("Gemini model", "Plans, judges and points  \u00b7  press Save to apply")
         self.gem_model = tk.Entry(
             g, width=24, bg=FIELD, fg=INK, insertbackground=INK, bd=0, font=("Consolas", 10),
             highlightthickness=1, highlightbackground=EDGE, highlightcolor=CANOPY,
@@ -408,6 +412,17 @@ class Deck:
         self.gem_note.set("Saved in Windows Credential Manager" if secret.read() else "Not set  \u00b7  paste it and press Save")
         self.gem_rows = (f, g)
         self.show_gemini()
+
+    def badge(self):
+        """Show whose models run the next task: in the bar's header and on the pill."""
+        gem = engine.hosted(self.settings)
+        self.where.config(text="Gemini" if gem else "Local", fg=HOLD if gem else INK2)
+        if self.pill:
+            self.pill.refresh()
+
+    def named(self, mode):
+        """A mode with the models behind it, for the pill: "Live", or "Live · Gemini"."""
+        return f"{mode}  \u00b7  Gemini" if engine.hosted(self.settings) else mode
 
     def show_gemini(self):
         """The key and model rows belong to Gemini: they show only while it is chosen."""
@@ -467,6 +482,7 @@ class Deck:
             self.warm()
         if name == "backend":
             self.show_gemini()
+            self.badge()
             if self.ears:
                 self.deafen()  # the listener was judging with the other models
                 self.help.set("Models changed  \u00b7  press the microphone to listen again")
@@ -1116,7 +1132,7 @@ class Pill(Floating):
         self.started = self.settle_at = None
         listening = bool(self.deck.ears)
         self.ear.config(image=self.deck.icon("mic", CUTAWAY if listening else INK2, 24))
-        self.mode.config(text=self.deck.mode)
+        self.mode.config(text=self.deck.named(self.deck.mode))
         self.label.config(text="Listening  \u00b7  say a task" if listening else "Ready  \u00b7  Ctrl+Shift+Space", fg=INK2)
         self.dot.itemconfig(self.lamp, fill=CANOPY if listening else LANDED)
         self.stopper.pack_forget()
@@ -1125,7 +1141,7 @@ class Pill(Floating):
 
     def task(self, mode, request):
         self.started, self.settle_at = time.monotonic(), None
-        self.mode.config(text=mode)
+        self.mode.config(text=self.deck.named(mode))
         self.retitle(request)
         self.dot.itemconfig(self.lamp, fill=CUTAWAY if mode == "Live" else CANOPY)
         self.ear.config(image=self.deck.icon("mic", CUTAWAY if self.deck.ears else INK2, 24))
