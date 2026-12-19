@@ -596,6 +596,25 @@ def render_ripple(progress: float, scale: float = 1.0) -> Image.Image:
     return cv.done()
 
 
+def render_trail(points: list[tuple[float, float]], scale: float = 1.0) -> tuple[Image.Image, tuple[int, int]]:
+    """Trail dots behind a flying Drop, oldest first: (image, its top-left in screen pixels).
+    Newest dot 7 pt at 0.45 opacity, fading and shrinking to 1 pt (Flight.trail)."""
+    pad = 6 * scale
+    x0, y0 = min(p[0] for p in points) - pad, min(p[1] for p in points) - pad
+    w = max(1, round(max(p[0] for p in points) + pad - x0))
+    h = max(1, round(max(p[1] for p in points) + pad - y0))
+    im = Image.new("RGBA", (w * SS, h * SS), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    n = len(points)
+    for i, (x, y) in enumerate(points):
+        k = (n - 1 - i) / max(1, n - 1)  # 0 newest, 1 oldest
+        # The tip sits 13 pt up-left of the body centre, where the trail belongs.
+        cx, cy = (x - x0 + 13 * scale) * SS, (y - y0 + 13 * scale) * SS
+        r = (7 - 6 * k) * scale * SS / 2
+        d.ellipse((cx - r, cy - r, cx + r, cy + r), fill=hexc(CANOPY, 0.45 * (1 - k)))
+    return im.resize((w, h), Image.LANCZOS), (round(x0), round(y0))
+
+
 def premultiplied_bgra(img: Image.Image) -> bytes:
     a = np.asarray(img.convert("RGBA"), np.uint16)
     alpha = a[..., 3:4]

@@ -1,167 +1,413 @@
-"""Windows command bar. Tk owns the UI; a worker owns each asyncio session."""
+"""Windows command bar. Tk owns the UI; one long-lived asyncio loop runs every request."""
 
 import asyncio
 import queue
+import re
 import threading
 import time
 import tkinter as tk
 from tkinter import messagebox
 
-from PIL import ImageGrab, ImageTk
+from PIL import Image, ImageDraw, ImageGrab, ImageTk
 
 from freefall._win32 import ensure_dpi_aware
+from freefall.providers._http import aclose_all
 from freefall.safety import KillSwitch
-from freefall.ui.overlay import Overlay, humanize
+from freefall.ui import render as R
+from freefall.ui.overlay import Overlay
 
-from . import engine, windows
+from . import engine, launcher, windows
+from . import settings as prefs
+from .settings import PACE, POINTER, THINKING
 
-BG, PANEL, EDGE = "#111624", "#1c2436", "#303d54"
-INK, MUTED, MINT, CORAL = "#f3f6ff", "#afbed8", "#69efd1", "#ff967f"
+BG, CARD, FIELD, EDGE, RAISED = "#17181d", "#1d1f26", "#111318", "#2a2d36", "#2c2f39"
+INK, INK2, INK3 = "#f3f4f7", "#a4a9b5", "#6d7380"
+CANOPY, HOLD, CUTAWAY, LANDED = "#ff7246", "#ffbb2e", "#ff5577", "#38c98b"
+FONT = "Segoe UI"
+WIDTH = 560
+PAD = 18
 HINTS = {
-    "Practice": "Preview steps without clicking or typing.",
-    "Guide": "Ask how to do something. You stay in control.",
-    "Find": "Name a visible control. Deixis marks it without clicking.",
-    "Live": "Real clicks and typing. Press Esc twice to stop.",
+    "Practice": "Shows the first step on screen. Nothing is clicked or typed.",
+    "Guide": "Explains and points. You stay in control.",
+    "Find": "Name something on screen. Skydeck flies to it without clicking.",
+    "Live": "Uses your real mouse and keyboard. Press Esc twice to stop.",
 }
+APPROVE_SETTLE_S = 0.5  # an approval sooner than this after the pill appears is ignored
+QUIET = {"say", "done", "answer", "note", "ask", "wait"}
+VERBS = {"click": "Click", "double": "Double-click", "move": "Move the pointer", "scroll": "Scroll", "drag": "Drag"}
 
 
-def button(parent, text, action, color=INK, bg=PANEL):
-    return tk.Button(
-        parent,
-        text=text,
-        command=action,
-        bg=bg,
-        fg=color,
-        font=("Segoe UI", 10, "bold"),
-        activebackground=EDGE,
-        activeforeground=INK,
-        relief="flat",
-        bd=0,
-        padx=13,
-        pady=6,
-        cursor="hand2",
-        highlightthickness=0,
-    )
+def describe(action):
+    """A planner line as a short step: 'click 511 696' -> 'Click', 'open "Chrome"' -> 'Open Chrome'.
+    Typed text is never shown."""
+    verb, _, rest = action.strip().partition(" ")
+    quoted = re.search(r'"(.*)"', rest, re.S)
+    name = quoted.group(1).strip() if quoted else ""
+    if verb in QUIET:
+        return ""
+    if verb == "open":
+        text = "Open " + name
+    elif verb == "type":
+        text = "Type text"
+    elif verb == "press":
+        text = "Press " + rest.strip()
+    elif verb == "point":
+        text = name[:1].upper() + name[1:] if name else "Find the target"
+    else:
+        text = VERBS.get(verb, verb.replace("_", " ").capitalize())
+    return text if len(text) <= 48 else text[:47].rstrip() + "\u2026"
+
+
+class Runner:
+    """One event loop for the app's lifetime, so connections to the Spark stay open between requests."""
+
+    def __init__(self):
+        self.loop = asyncio.new_event_loop()
+        threading.Thread(target=self.loop.run_forever, name="skydeck-loop", daemon=True).start()
+
+    def submit(self, coro):
+        return asyncio.run_coroutine_threadsafe(coro, self.loop)
+
+    def close(self):
+        try:
+            self.submit(aclose_all()).result(3)
+        except Exception:
+            pass
+        self.loop.call_soon_threadsafe(self.loop.stop)
+
+
+class Segment:
+    """A rounded segmented control."""
+
+    def __init__(self, deck, parent, options, pick, width, height=32, bg=BG):
+        self.deck, self.pick = deck, pick
+        cell = (width - 6) / len(options)
+        self.size = (round(cell), height - 6)
+        self.box = tk.Label(parent, image=deck.shape(width, height, 9, FIELD), bd=0, bg=bg)
+        windows.clip_children(self.box)
+        self.cells = {}
+        for i, name in enumerate(options):
+            c = tk.Label(self.box, text=name, compound="center", bd=0, bg=FIELD, cursor="hand2")
+            c.place(x=deck.px(3 + i * cell), y=deck.px(3), width=deck.px(cell), height=deck.px(height - 6))
+            c.bind("<Button-1>", lambda _, n=name: self.pick(n))
+            self.cells[name] = c
+
+    def show(self, value, accent=None):
+        for name, c in self.cells.items():
+            on = name == value
+            c.config(
+                image=self.deck.shape(*self.size, 7, accent or RAISED) if on else "",
+                fg=(BG if accent else INK) if on else INK2,
+                font=(FONT, 10, "bold" if on else "normal"),
+            )
 
 
 class Deck:
-    def __init__(self, root, hotkey=True):
+    def __init__(self, root, hotkey=True, file=None):
         self.root = root
+        self.file = file
+        self.settings = prefs.load(file)
+        self.k = root.winfo_fpixels("1i") / 96
+        self.art = {}
         root.title("Skydeck")
         root.configure(bg=BG)
-        root.resizable(False, False)
+        root.overrideredirect(True)
         root.attributes("-topmost", True)
-        root.protocol("WM_DELETE_WINDOW", self.close)
         self.events = queue.SimpleQueue()
-        self.busy = self.closing = False
-        self.job = self.overlay = self.snip = self.bar = None
+        self.runner = Runner()
+        self.busy = self.closing = self.voice = False
+        self.hotkey = hotkey
+        self.job = self.snip = self.hud = self.kill = None
+        self.overlay = None
         self.history = []
+        self.steps = []
+        self.mode = self.settings.mode
         self.text = tk.StringVar()
         self.status = tk.StringVar(value="Ready")
         self.hint = tk.StringVar()
-        self.help = tk.StringVar(value="Ctrl + Shift + Space   /   Show or stop")
-        self.detail = tk.StringVar(value="Primary screen and task go to Spark on Run. Audio stays here.")
-
-        def row():
-            f = tk.Frame(root, bg=BG)
-            f.pack(fill="x", padx=18, pady=6)
-            return f
-
-        head = row()
-        logo = tk.Canvas(head, width=32, height=32, bg=BG, highlightthickness=0)
-        logo.pack(side="left")
-        logo.create_polygon(2, 16, 29, 3, 18, 30, 14, 19, fill=MINT)
-        logo.create_line(14, 19, 23, 10, fill=BG, width=2)
-        tk.Label(head, text=" Skydeck", font=("Segoe UI", 15, "bold"), bg=BG, fg=INK).pack(side="left")
-        tk.Label(head, textvariable=self.status, bg=BG, fg=MINT, font=("Segoe UI", 10)).pack(side="right")
-        modes = row()
-        self.tabs = {}
-        for name in engine.MODES:
-            tab = button(modes, name, lambda m=name: self.select(m))
-            tab.pack(side="left", padx=(0, 4))
-            self.tabs[name] = tab
-        self.clip = button(modes, "Snip locally", self.capture, MINT)
-        self.clip.pack(side="right")
-        tk.Label(root, textvariable=self.hint, bg=BG, fg=MUTED, font=("Segoe UI", 10)).pack(anchor="w", padx=18)
-        composer = row()
-        self.entry = tk.Entry(
-            composer,
-            textvariable=self.text,
-            bg=PANEL,
-            fg=INK,
-            insertbackground=MINT,
-            font=("Segoe UI", 13),
-            width=36,
-            relief="flat",
-            highlightthickness=1,
-            highlightbackground=EDGE,
-            highlightcolor=MINT,
-            disabledbackground=PANEL,
-        )
-        self.entry.pack(side="left", ipady=8, expand=True, fill="x")
-        self.entry.bind("<Return>", lambda _: self.submit())
-        self.mic = button(composer, "Speak", self.speak)
-        self.mic.pack(side="left", padx=6, fill="y")
-        self.go = button(composer, "Run", self.submit, BG, MINT)
-        self.go.pack(side="left", fill="y")
-        self.select("Practice")
-        tk.Label(root, textvariable=self.detail, font=("Segoe UI", 9), fg=MUTED, bg=BG).pack(anchor="w", padx=18)
-        self.feed = tk.Text(
-            root,
-            height=6,
-            width=62,
-            wrap="word",
-            state="disabled",
-            relief="flat",
-            bg=PANEL,
-            fg=INK,
-            font=("Segoe UI", 10),
-            padx=12,
-            pady=8,
-            spacing3=3,
-        )
-        self.feed.tag_configure("label", foreground=MINT, font=("Segoe UI", 9, "bold"))
-        self.feed.tag_configure("error", foreground=CORAL)
-        foot = row()
-        tk.Label(foot, textvariable=self.help, fg=MUTED, bg=BG, font=("Segoe UI", 9)).pack(side="left")
-        self.log = button(foot, "Activity", self.toggle, MUTED, BG)
-        self.log.pack(side="right")
-        button(foot, "Hide", self.hide, MUTED, BG).pack(side="right")
-        self.foot = foot
-        root.bind("<Escape>", lambda _: self.hide())
+        self.build()
+        self.select(self.mode)
+        self.buddy()
         root.update_idletasks()
-        root.geometry(f"+{max(0, (root.winfo_screenwidth() - root.winfo_reqwidth()) // 2)}+38")
-        self.entry.focus_set()
+        root.geometry(f"+{max(0, (root.winfo_screenwidth() - root.winfo_reqwidth()) // 2)}+{self.px(64)}")
+        windows.round_corners(windows.hwnd_of(root))
+        self.entry.focus_force()
+        launcher.preload()
         if hotkey:
             threading.Thread(target=windows.shortcut, args=(self.send,), daemon=True).start()
         root.after(30, self.poll)
+
+    # --- drawing helpers ---------------------------------------------------------
+
+    def px(self, n):
+        return round(n * self.k)
+
+    def shape(self, w, h, r, fill, outline=None):
+        key = (w, h, r, fill, outline)
+        if key not in self.art:
+            s = 3
+            im = Image.new("RGBA", (self.px(w) * s, self.px(h) * s), (0, 0, 0, 0))
+            ImageDraw.Draw(im).rounded_rectangle(
+                (0, 0, im.width - 1, im.height - 1),
+                self.px(r) * s,
+                fill=fill,
+                outline=outline,
+                width=round(self.k * s) if outline else 0,
+            )
+            self.art[key] = ImageTk.PhotoImage(im.resize((self.px(w), self.px(h)), Image.LANCZOS))
+        return self.art[key]
+
+    def icon(self, name, color=CANOPY, size=28):
+        key = (name, color, size)
+        if key not in self.art:
+            s = 4
+            n = self.px(size) * s
+            im = Image.new("RGBA", (n, n), (0, 0, 0, 0))
+            d = ImageDraw.Draw(im)
+            u = n / 28
+            if name == "drop":
+                d.polygon([(x * u, y * u) for x, y in R.drop_points(0, 0, 1.15)], fill=color)
+                d.ellipse((11 * u, 11 * u, 16 * u, 16 * u), fill=(255, 255, 255, 110))
+            elif name == "mic":
+                d.ellipse((1.5 * u, 1.5 * u, 26.5 * u, 26.5 * u), outline=color, width=round(1.6 * u))
+                d.rounded_rectangle((11 * u, 6.5 * u, 17 * u, 16 * u), 3 * u, fill=color)
+                d.arc((8 * u, 8 * u, 20 * u, 19.5 * u), 0, 180, fill=color, width=round(1.5 * u))
+                d.line((14 * u, 19.5 * u, 14 * u, 22.5 * u), fill=color, width=round(1.5 * u))
+            elif name == "gear":
+                for a in range(0, 360, 45):
+                    d.pieslice((3 * u, 3 * u, 25 * u, 25 * u), a - 11, a + 11, fill=color)
+                d.ellipse((6.5 * u, 6.5 * u, 21.5 * u, 21.5 * u), fill=color)
+                d.ellipse((10.5 * u, 10.5 * u, 17.5 * u, 17.5 * u), fill=BG)
+            self.art[key] = ImageTk.PhotoImage(im.resize((self.px(size), self.px(size)), Image.LANCZOS))
+        return self.art[key]
+
+    def chip(self, parent, text, action, w, h=30, fill=CARD, fg=INK2, bg=BG, bold=False, outline=None):
+        c = tk.Label(
+            parent,
+            image=self.shape(w, h, min(9, h // 2), fill, outline),
+            text=text,
+            compound="center",
+            fg=fg,
+            bg=bg,
+            bd=0,
+            font=(FONT, 10, "bold" if bold else "normal"),
+            cursor="hand2",
+        )
+        c.bind("<Button-1>", lambda _: action())
+        return c
+
+    # --- layout ------------------------------------------------------------------
+
+    def build(self):
+        root, px = self.root, self.px
+        inner = WIDTH - 2 * PAD
+
+        head = tk.Frame(root, bg=BG)
+        head.pack(fill="x", padx=px(PAD), pady=(px(14), px(8)))
+        logo = tk.Label(head, image=self.icon("drop"), bg=BG, bd=0)
+        logo.pack(side="left")
+        title = tk.Label(head, text=" Skydeck", font=(FONT, 14, "bold"), bg=BG, fg=INK)
+        title.pack(side="left")
+        gear = tk.Label(head, image=self.icon("gear", INK2, 20), bg=BG, bd=0, cursor="hand2")
+        gear.pack(side="right")
+        gear.bind("<Button-1>", lambda _: self.toggle_settings())
+        self.snipper = self.chip(head, "Snip", self.capture, 52, 26)
+        self.snipper.pack(side="right", padx=px(10))
+        tk.Label(head, textvariable=self.status, bg=BG, fg=INK2, font=(FONT, 10)).pack(side="right")
+        self.dot = tk.Canvas(head, width=px(10), height=px(10), bg=BG, highlightthickness=0)
+        self.dot.pack(side="right", padx=px(6))
+        self.lamp = self.dot.create_oval(px(1), px(1), px(9), px(9), fill=LANDED, outline="")
+        for w in (head, logo, title):
+            w.bind("<ButtonPress-1>", self.grab)
+            w.bind("<B1-Motion>", self.drag)
+
+        field = tk.Label(root, image=self.shape(inner, 52, 14, FIELD, EDGE), bd=0, bg=BG)
+        field.pack(padx=px(PAD))
+        windows.clip_children(field)
+        self.mic = tk.Label(field, image=self.icon("mic", CANOPY, 34), bg=FIELD, bd=0, cursor="hand2")
+        self.mic.place(x=px(9), y=px(9))
+        self.mic.bind("<Button-1>", lambda _: self.speak())
+        self.entry = tk.Entry(
+            field,
+            textvariable=self.text,
+            bg=FIELD,
+            fg=INK,
+            insertbackground=CANOPY,
+            font=(FONT, 13),
+            relief="flat",
+            bd=0,
+            highlightthickness=0,
+            disabledbackground=FIELD,
+            disabledforeground=INK2,
+        )
+        self.entry.place(x=px(54), y=px(11), width=px(inner - 54 - 86), height=px(30))
+        self.entry.bind("<Return>", lambda _: self.submit())
+        self.ghost = tk.Label(field, text="Ask Skydeck to do something", bg=FIELD, fg=INK3, font=(FONT, 13), anchor="w")
+        self.ghost.bind("<Button-1>", lambda _: self.entry.focus_set())
+        self.text.trace_add("write", lambda *_: self.placeholder())
+        self.go = self.chip(field, "Run", self.submit, 66, 32, CANOPY, BG, FIELD, bold=True)
+        self.go.place(x=px(inner - 66 - 10), y=px(10))
+        self.placeholder()
+
+        self.modes = Segment(self, root, engine.MODES, self.select, inner, 36)
+        self.modes.box.pack(padx=px(PAD), pady=(px(10), px(6)))
+        tk.Label(root, textvariable=self.hint, bg=BG, fg=INK2, font=(FONT, 10), anchor="w").pack(
+            fill="x", padx=px(PAD + 2)
+        )
+
+        self.rule = tk.Frame(root, bg=EDGE, height=1)
+        self.feed = tk.Text(
+            root,
+            height=1,
+            width=1,
+            wrap="word",
+            state="disabled",
+            relief="flat",
+            bd=0,
+            highlightthickness=0,
+            bg=CARD,
+            fg=INK,
+            font=(FONT, 10),
+            padx=px(14),
+            pady=px(10),
+            spacing1=px(2),
+            spacing3=px(3),
+            cursor="arrow",
+            tabs=(px(inner - 30), "right"),
+        )
+        self.feed.tag_configure("title", foreground=INK, font=(FONT, 11, "bold"))
+        self.feed.tag_configure("meta", foreground=INK3, font=("Consolas", 9))
+        self.feed.tag_configure("ok", foreground=CANOPY)
+        self.feed.tag_configure("bad", foreground=CUTAWAY)
+        self.feed.tag_configure("dim", foreground=INK2)
+        self.feed.tag_configure("gap", font=(FONT, 4))
+        self.panel = tk.Frame(root, bg=BG)
+        self.build_settings(self.panel)
+
+        self.foot = tk.Frame(root, bg=BG)
+        self.foot.pack(fill="x", padx=px(PAD), pady=(px(10), px(12)))
+        self.help = tk.StringVar(value="Ctrl + Shift + Space shows or stops")
+        tk.Label(self.foot, textvariable=self.help, fg=INK3, bg=BG, font=(FONT, 9)).pack(side="left")
+        self.chip(self.foot, "Quit", self.close, 46, 24, BG, INK3).pack(side="right")
+        self.chip(self.foot, "Hide", self.hide, 46, 24, BG, INK3).pack(side="right")
+        root.bind("<Escape>", lambda _: self.hide())
+
+    def build_settings(self, panel):
+        px = self.px
+        self.controls = {}
+
+        def row(label, note=""):
+            f = tk.Frame(panel, bg=BG)
+            f.pack(fill="x", pady=px(4))
+            left = tk.Frame(f, bg=BG)
+            left.pack(side="left")
+            tk.Label(left, text=label, bg=BG, fg=INK, font=(FONT, 10), anchor="w").pack(anchor="w")
+            if note:
+                tk.Label(left, text=note, bg=BG, fg=INK3, font=(FONT, 8), anchor="w").pack(anchor="w")
+            return f
+
+        def choice(name, options, label, note=""):
+            seg = Segment(self, row(label, note), options, lambda v: self.change(name, v), 66 * len(options), 28)
+            seg.box.pack(side="right")
+            self.controls[name] = lambda: seg.show(getattr(self.settings, name))
+
+        def switch(name, label, note=""):
+            seg = Segment(self, row(label, note), ("Off", "On"), lambda v: self.change(name, v == "On"), 104, 28)
+            seg.box.pack(side="right")
+            self.controls[name] = lambda: seg.show("On" if getattr(self.settings, name) else "Off")
+
+        def number(name, label, step, unit="", note=""):
+            f = row(label, note)
+            self.chip(f, "+", lambda: self.change(name, getattr(self.settings, name) + step), 28, 28).pack(side="right")
+            value = tk.Label(f, bg=BG, fg=INK, font=("Consolas", 10), width=7)
+            value.pack(side="right")
+            self.chip(f, "\u2212", lambda: self.change(name, getattr(self.settings, name) - step), 28, 28).pack(
+                side="right"
+            )
+            self.controls[name] = lambda: value.config(text=f"{getattr(self.settings, name)}{unit}")
+
+        tk.Label(panel, text="Settings", bg=BG, fg=INK3, font=(FONT, 9, "bold"), anchor="w").pack(fill="x")
+        number("max_turns", "Turns per task", 1, note="How many times the planner may look and act in Live")
+        number("max_seconds", "Time limit", 30, " s")
+        choice("pace", tuple(PACE), "Pace", "Careful waits longer for the screen to settle after each step")
+        choice("pointer_speed", tuple(POINTER), "Pointer speed")
+        switch("instant", "Instant commands", '"open chrome", "scroll down" run without the planner')
+        choice("thinking", tuple(THINKING), "Planner thinking", "On is slower and better at long tasks")
+        switch("confirm_risky", "Ask before risky actions", "Sending, deleting, paying, passwords")
+        number("countdown", "Confirmation wait", 5, " s", "No answer in this time counts as no")
+        switch("verify_done", "Check the result", "Sage confirms the task is done before Skydeck says so")
+        switch("show_buddy", "Show the companion", "The pointer companion that flies to each target")
+        for refresh in self.controls.values():
+            refresh()
+
+    def change(self, name, value):
+        if self.busy:
+            return
+        setattr(self.settings, name, value)
+        self.settings.clean()
+        prefs.save(self.settings, self.file)
+        self.controls[name]()
+        if name == "show_buddy":
+            self.buddy()
+        if name == "thinking":
+            self.warm()
+
+    def placeholder(self):
+        if self.text.get():
+            self.ghost.place_forget()
+        else:
+            self.ghost.place(x=self.px(56), y=self.px(11), height=self.px(30))
+
+    def grab(self, event):
+        self.anchor = (event.x_root - self.root.winfo_x(), event.y_root - self.root.winfo_y())
+
+    def drag(self, event):
+        self.root.geometry(f"+{event.x_root - self.anchor[0]}+{event.y_root - self.anchor[1]}")
+
+    def body(self, which):
+        """Show the timeline, the settings, or neither under the composer."""
+        self.rule.pack_forget()
+        self.feed.pack_forget()
+        self.panel.pack_forget()
+        if which:
+            self.rule.pack(before=self.foot, fill="x", pady=(self.px(10), 0))
+            target = self.panel if which == "settings" else self.feed
+            target.pack(before=self.foot, fill="x", padx=self.px(PAD), pady=(self.px(10), 0))
+
+    def toggle_settings(self):
+        if self.panel.winfo_manager():
+            self.body("feed" if self.history else None)
+        else:
+            self.body("settings")
+
+    def buddy(self):
+        """The companion lives as long as the app, so it can fly from where it already is."""
+        if self.settings.show_buddy and not self.overlay:
+            self.overlay = Overlay()
+        elif not self.settings.show_buddy and self.overlay and not self.busy:
+            self.overlay.close()
+            self.overlay = None
+
+    def lit(self, text, color=None):
+        self.status.set(text)
+        self.dot.itemconfig(self.lamp, fill=color or (LANDED if text == "Ready" else CANOPY))
+
+    # --- modes and visibility ----------------------------------------------------
 
     def select(self, mode):
         if self.busy:
             return
         self.mode = mode
         self.hint.set(HINTS[mode])
-        accent = CORAL if mode == "Live" else MINT
-        for name, tab in self.tabs.items():
-            tab.config(bg=accent if mode == name else PANEL, fg=BG if mode == name else MUTED)
-        self.go.config(bg=accent, text="Run live" if mode == "Live" else "Run")
+        self.modes.show(mode, CUTAWAY if mode == "Live" else None)
+        self.go.config(image=self.shape(66, 32, 9, CUTAWAY if mode == "Live" else CANOPY))
+        if mode != "Live" and mode != self.settings.mode:
+            self.settings.mode = mode
+            prefs.save(self.settings, self.file)
+        self.warm()
 
-    def toggle(self):
-        if self.feed.winfo_manager():
-            self.feed.pack_forget()
-        else:
-            self.feed.pack(before=self.foot, fill="x", padx=18, pady=6)
-
-    def note(self, title, text, error=False):
-        self.history.append((title, text, error))
-        self.history = self.history[-30:]
-        self.feed.config(state="normal")
-        self.feed.delete("1.0", "end")
-        for heading, body, failed in reversed(self.history):
-            self.feed.insert("end", heading + "\n", "label")
-            self.feed.insert("end", body + "\n\n", "error" if failed else "")
-        self.feed.config(state="disabled")
-        self.feed.yview_moveto(0)
+    def warm(self):
+        self.runner.submit(engine.warm(self.mode, self.settings))
 
     def send(self, kind, value):
         self.events.put((kind, value))
@@ -169,29 +415,37 @@ class Deck:
     def hide(self):
         if self.busy:
             self.stop()
+        elif self.hotkey:
+            self.root.withdraw()
         else:
-            self.root.iconify()
+            self.help.set("The shortcut is unavailable, so the bar stays open")
 
     def show(self):
         self.root.deiconify()
         self.root.lift()
         self.entry.focus_force()
+        self.warm()
 
     def close(self):
         if self.busy:
             self.closing = True
             self.stop()
         else:
-            self.root.destroy()
+            self.quit()
+
+    def quit(self):
+        if self.overlay:
+            self.overlay.close()
+        self.runner.close()
+        self.root.destroy()
+
+    # --- one request -------------------------------------------------------------
 
     def stop(self):
         self.kill.trigger("Stopped by user")
-        if self.job and not self.job.done():
-            try:
-                self.job.get_loop().call_soon_threadsafe(self.job.cancel)
-            except RuntimeError:
-                pass  # the worker has already closed its event loop
-        self.status.set("Stopping")
+        if self.job:
+            self.job.cancel()
+        self.lit("Stopping", HOLD)
 
     def speak(self):
         if not self.busy:
@@ -202,11 +456,12 @@ class Deck:
             self.stop()
             return
         if not self.text.get().strip():
-            self.status.set("Type a task or press Speak")
+            self.lit("Type a task or press the microphone", HOLD)
             return
         if self.mode == "Live" and not messagebox.askyesno(
             "Allow desktop control?",
-            "Skydeck can click and type on your primary display.\nPress Esc twice to stop.\n\n" + self.text.get(),
+            "Skydeck will use your real mouse and keyboard on the primary display.\n"
+            "Press Esc twice to stop.\n\n" + self.text.get(),
             default="no",
             parent=self.root,
         ):
@@ -220,39 +475,44 @@ class Deck:
         self.voice = voice
         self.request = self.text.get().strip()
         self.steps = []
-        for w in [self.entry, self.mic, self.clip, *self.tabs.values()]:
-            w.config(state="disabled")
-        self.go.config(text="Stop", bg=CORAL)
-        self.status.set("Starting")
-        if not voice:
+        self.entry.config(state="disabled")
+        self.go.config(text="Stop")
+        if voice:
+            self.lit("Listening")
+            self.mic.config(image=self.icon("mic", CUTAWAY, 34))
+            if self.overlay:
+                self.overlay.speech(True)
+        else:
+            self.lit("Working")
             self.root.withdraw()
             try:
-                self.bar = windows.StopBar(self.stop, self.mode)
+                self.hud = Hud(self, self.mode, self.request)
             except Exception as exc:
                 self.finish(str(exc), True)
                 return
-        threading.Thread(target=self.worker, daemon=False).start()
+        self.job = self.runner.submit(self.work())
 
-    async def approve(self, cmd, verdict):
-        loop = asyncio.get_running_loop()
-        choice = loop.create_future()
-        self.send("confirm", (choice, f"{cmd.raw}\n\n{verdict.reason}"))
+    async def work(self):
         try:
-            return await asyncio.wait_for(choice, 60) and not self.kill.stopped
-        except TimeoutError:
-            return False
+            result = await self.perform()
+            error = self.kill.stopped
+            if error:
+                result = self.kill.reason or "Stopped"
+        except (Exception, asyncio.CancelledError) as exc:
+            result = self.kill.reason or str(exc) or type(exc).__name__
+            error = True
+            if self.overlay and not self.voice:
+                self.overlay.line("KILL SWITCH")
+        self.send("finish", (result, error))
 
     async def perform(self):
-        self.job = asyncio.current_task()
         if self.kill.stopped:
             raise asyncio.CancelledError
         if self.voice:
             return await engine.dictate(lambda state: self.send("status", state))
         await asyncio.sleep(0.22)  # allow DWM to remove the bar before capturing
-        if self.mode != "Find":
-            self.overlay = Overlay()
-            if self.overlay.error or not self.overlay.excluded_from_capture:
-                raise RuntimeError(self.overlay.error or "Windows cannot exclude the overlay from capture.")
+        if self.overlay and (self.overlay.error or not self.overlay.excluded_from_capture):
+            raise RuntimeError(self.overlay.error or "Windows cannot exclude the overlay from capture.")
         return await engine.run(
             self.request,
             self.mode,
@@ -260,73 +520,114 @@ class Deck:
             self.report,
             self.approve,
             lambda x, y: self.send("mark", (x, y)),
+            stage=self.overlay,
+            settings=self.settings,
+            keep_alive=True,
         )
 
-    def report(self, line):
+    async def approve(self, cmd, verdict):
+        loop = asyncio.get_running_loop()
+        choice = loop.create_future()
+        wait = self.settings.countdown
+        summary = describe(cmd.raw) or cmd.raw
+        self.send("confirm", (choice, summary, verdict.reason, wait))
         if self.overlay:
-            self.overlay.line(line)
-        if line.startswith("cmd "):
-            action = line.split(None, 2)[-1]
-            verb = action.split()[0]
-            if verb not in {"answer", "say", "done", "note"}:
-                self.steps.append("Type" if verb == "type" else humanize(action))
-        if line.startswith("  point ->"):
-            self.steps.append("Deixis: " + line.split("->", 1)[1].strip())
-
-    def worker(self):
+            self.overlay.confirm_start(summary, wait)
         try:
-            result = asyncio.run(self.perform())
-            error = self.kill.stopped
-            if error:
-                result = self.kill.reason or "Stopped"
-        except (Exception, asyncio.CancelledError) as exc:
-            result = self.kill.reason or str(exc) or type(exc).__name__
-            error = True
+            return await asyncio.wait_for(choice, wait) and not self.kill.stopped
+        except TimeoutError:
+            return False
         finally:
             if self.overlay:
-                self.overlay.close()
-                self.overlay = None
-        self.send("finish", (result, error))
+                self.overlay.confirm_end()
+
+    def report(self, line):
+        """Every engine line, on the worker loop: feed the companion and the step list."""
+        if self.overlay:
+            self.overlay.line(line)
+        step = None
+        if re.match(r"turn \d+:", line):
+            self.send("step", "Thinking")
+        elif line.startswith("cmd "):
+            step = describe(line.split(None, 2)[-1])
+        elif line.startswith("preview -> ") and self.steps:
+            self.steps[-1][0] += "  \u00b7  " + line.partition(" at ")[2]
+        elif "gate: deny" in line and self.steps:
+            self.steps[-1][2] = "blocked by the safety check"
+        elif line.startswith("  REFUSED") and self.steps:
+            self.steps[-1][2] = "refused"
+        if step:
+            self.steps.append([step, time.monotonic(), ""])
+            self.send("step", step)
 
     def finish(self, result, error):
         self.busy = False
         self.job = None
-        if self.bar:
-            self.bar.close()
-            self.bar = None
+        if self.hud:
+            self.hud.close()
+            self.hud = None
+        if self.overlay and self.voice:
+            self.overlay.speech(False)
         if self.closing:
-            self.root.destroy()
+            self.quit()
             return
-        for w in [self.entry, self.mic, self.clip, *self.tabs.values()]:
-            w.config(state="normal")
+        self.entry.config(state="normal")
+        self.mic.config(image=self.icon("mic", CANOPY, 34))
+        self.go.config(text="Run")
         elapsed = time.monotonic() - self.started
-        self.status.set(f"{'Stopped' if error else 'Ready'}  /  {elapsed:.1f}s")
+        self.lit("Stopped" if error else "Ready", CUTAWAY if error else LANDED)
         if self.voice and not error:
             self.text.set(result)
-            self.status.set("Review transcript, then Run")
+            self.lit("Check the words, then Run", HOLD)
         else:
-            steps = "  >  ".join(self.steps)
-            self.note(self.mode + "  /  " + self.request, result + ("\n" + steps if steps else ""), error)
-            if not self.feed.winfo_manager():
-                self.toggle()
+            ends = [s[1] for s in self.steps[1:]] + [self.started + elapsed]
+            steps = [(text, end - at, note) for (text, at, note), end in zip(self.steps, ends)]
+            self.history.append((self.request or "Voice", self.mode, elapsed, steps, result, error))
+            self.history = self.history[-8:]
+            self.timeline()
             if not error:
                 self.text.set("")
         self.select("Practice" if self.mode == "Live" and not self.voice else self.mode)
         self.show()
 
+    def timeline(self):
+        feed = self.feed
+        feed.config(state="normal")
+        feed.delete("1.0", "end")
+        for i, (title, mode, elapsed, steps, result, error) in enumerate(reversed(self.history)):
+            if i:
+                feed.insert("end", "\n", "gap")
+            feed.insert("end", title[:60], "title")
+            feed.insert("end", f"\t{mode}  {elapsed:.1f} s\n", "meta")
+            for n, (text, took, note) in enumerate(steps):
+                failed = bool(note) or (error and n == len(steps) - 1)
+                feed.insert("end", "\u2715  " if failed else "\u2713  ", "bad" if failed else "ok")
+                feed.insert("end", text + (f"  ({note})" if note else ""), "bad" if note else "")
+                feed.insert("end", f"\t{took:.1f} s\n", "meta")
+            for part in result.strip().splitlines():
+                feed.insert("end", part + "\n", "bad" if error else "dim")
+        feed.config(state="disabled")
+        self.body("feed")
+        feed.update_idletasks()
+        feed.config(height=min(16, max(2, (feed.count("1.0", "end-1c", "displaylines") or [1])[0])))
+        feed.yview_moveto(0)
+
     def poll(self):
         while not self.events.empty():
             kind, value = self.events.get()
             if kind == "shortcut_error":
-                self.help.set("Shortcut busy  /  Esc twice stops Live")
+                self.hotkey = False
+                self.help.set("Shortcut in use by another app  \u00b7  Esc twice stops Live")
             elif kind == "shortcut" and not self.snip:
                 self.stop() if self.busy else self.show()
             elif kind == "status":
-                self.status.set(value)
+                self.lit(value)
+            elif kind == "step":
+                if self.hud:
+                    self.hud.step(value)
             elif kind == "confirm":
-                future, message = value
-                if not future.done():
-                    self.prompt(future, message)
+                if not value[0].done():
+                    Confirm(self, *value)
             elif kind == "mark":
                 windows.marker(self.root, *value)
             elif kind == "finish":
@@ -335,34 +636,7 @@ class Deck:
                     return
         self.root.after(30, self.poll)
 
-    def prompt(self, future, message):
-        prompt = tk.Toplevel(self.root)
-        prompt.title("Skydeck / Review action")
-        prompt.attributes("-topmost", True)
-        prompt.configure(bg=BG)
-        tk.Label(prompt, text=message, bg=BG, fg=INK, wraplength=460, padx=25, pady=20).pack()
-        tk.Label(prompt, text="Y  /  Allow once      N  /  Deny", bg=BG, fg=MINT, pady=15).pack()
-
-        def answer(ok):
-            prompt.destroy()
-            if not future.done():
-                future.get_loop().call_soon_threadsafe(lambda: None if future.done() else future.set_result(ok))
-
-        def expire():
-            if future.done():
-                prompt.destroy()
-            else:
-                prompt.after(100, expire)
-
-        prompt.bind("<Key-y>", lambda _: answer(True))
-        prompt.bind("<Key-n>", lambda _: answer(False))
-        prompt.protocol("WM_DELETE_WINDOW", lambda: answer(False))
-        prompt.update_idletasks()
-        if not windows.exclude(int(prompt.wm_frame(), 0)):
-            answer(False)
-            return
-        prompt.focus_force()
-        expire()
+    # --- local screenshot --------------------------------------------------------
 
     def capture(self):
         if self.busy or self.snip:
@@ -378,7 +652,7 @@ class Deck:
         except Exception as exc:
             self.snip = None
             self.show()
-            self.status.set(str(exc))
+            self.lit(str(exc), CUTAWAY)
             return
         win = tk.Toplevel(self.root)
         win.overrideredirect(True)
@@ -388,7 +662,7 @@ class Deck:
         canvas.pack(fill="both", expand=True)
         canvas.photo = photo
         canvas.create_image(0, 0, anchor="nw", image=photo)
-        rect = canvas.create_rectangle(0, 0, 0, 0, outline=MINT, width=3)
+        rect = canvas.create_rectangle(0, 0, 0, 0, outline=CANOPY, width=3)
         start = []
 
         def done(event=None):
@@ -398,11 +672,10 @@ class Deck:
             if event and start:
                 try:
                     path = windows.save_crop(image, start, (event.x, event.y))
-                    self.note("Saved locally", str(path))
+                    self.history.append(("Saved a snip on this PC", "Snip", 0.0, [], str(path), False))
                 except (ValueError, OSError) as exc:
-                    self.note("Snip failed", str(exc), True)
-                if not self.feed.winfo_manager():
-                    self.toggle()
+                    self.history.append(("Snip failed", "Snip", 0.0, [], str(exc), True))
+                self.timeline()
 
         def begin(event):
             start[:] = [event.x, event.y]
@@ -413,6 +686,117 @@ class Deck:
         win.bind("<Escape>", lambda _: done())
         win.protocol("WM_DELETE_WINDOW", done)
         win.focus_force()
+
+
+class Floating:
+    """A borderless pill at the top of the screen that the planner never sees."""
+
+    def __init__(self, deck, width, height, y, focus=False):
+        self.deck = deck
+        self.top = top = tk.Toplevel(deck.root)
+        top.withdraw()
+        top.overrideredirect(True)
+        top.attributes("-topmost", True)
+        top.configure(bg=BG)
+        w, h = deck.px(width), deck.px(height)
+        top.geometry(f"{w}x{h}+{(top.winfo_screenwidth() - w) // 2}+{deck.px(y)}")
+        top.update_idletasks()
+        hwnd = windows.hwnd_of(top)
+        if not focus:
+            windows.no_activate(hwnd)
+        windows.round_corners(hwnd)
+        if not windows.exclude(hwnd):
+            top.destroy()
+            raise RuntimeError("Windows cannot hide Skydeck's status pill from screen capture.")
+
+    def close(self):
+        if self.top.winfo_exists():
+            self.top.destroy()
+
+
+class Hud(Floating):
+    """What Skydeck is doing right now, with Stop one click away. It never takes focus."""
+
+    def __init__(self, deck, mode, request):
+        super().__init__(deck, 460, 44, 14)
+        px, top = deck.px, self.top
+        self.started = time.monotonic()
+        dot = tk.Canvas(top, width=px(10), height=px(10), bg=BG, highlightthickness=0)
+        dot.create_oval(px(1), px(1), px(9), px(9), fill=CUTAWAY if mode == "Live" else CANOPY, outline="")
+        dot.pack(side="left", padx=(px(16), px(8)))
+        tk.Label(top, text=mode, bg=BG, fg=INK, font=(FONT, 10, "bold")).pack(side="left")
+        deck.chip(top, "\u25a0  Stop", deck.stop, 74, 28, CARD, INK, BG, bold=True, outline=EDGE).pack(
+            side="right", padx=(px(8), px(10))
+        )
+        self.clock = tk.Label(top, text="0:00", bg=BG, fg=INK3, font=("Consolas", 10))
+        self.clock.pack(side="right")
+        self.label = tk.Label(top, text=request[:44], bg=BG, fg=INK2, font=(FONT, 10), anchor="w")
+        self.label.pack(side="left", fill="x", expand=True, padx=px(10))
+        top.deiconify()
+        self.tick()
+
+    def step(self, text):
+        if self.top.winfo_exists():
+            self.label.config(text=text[:44], fg=INK)
+
+    def tick(self):
+        if self.top.winfo_exists():
+            secs = int(time.monotonic() - self.started)
+            self.clock.config(text=f"{secs // 60}:{secs % 60:02d}")
+            self.top.after(250, self.tick)
+
+
+class Confirm(Floating):
+    """A risky step waits here. No answer before the countdown ends means no."""
+
+    def __init__(self, deck, future, summary, reason, wait):
+        self.future, self.wait, self.shown = future, wait, time.monotonic()
+        try:
+            super().__init__(deck, 560, 62, 66, focus=True)
+        except RuntimeError:
+            self.settle(False)
+            return
+        px, top = deck.px, self.top
+        self.count = tk.Label(top, bg=BG, fg=HOLD, font=("Consolas", 12, "bold"), width=3)
+        self.count.pack(side="left", padx=(px(14), px(6)))
+        deck.chip(top, "Allow", lambda: self.answer(True), 70, 30, HOLD, BG, BG, bold=True).pack(
+            side="right", padx=(px(6), px(12))
+        )
+        deck.chip(top, "Cancel", lambda: self.answer(False), 70, 30, CARD, INK, BG, outline=EDGE).pack(side="right")
+        words = tk.Frame(top, bg=BG)
+        words.pack(side="left", fill="x", expand=True)
+        tk.Label(words, text=summary[:48], bg=BG, fg=INK, font=(FONT, 11, "bold"), anchor="w").pack(fill="x")
+        tk.Label(words, text=(reason or "Needs your OK")[:70], bg=BG, fg=INK2, font=(FONT, 9), anchor="w").pack(
+            fill="x"
+        )
+        top.bind("<Key-y>", lambda _: self.answer(True))
+        top.bind("<Key-n>", lambda _: self.answer(False))
+        top.bind("<Escape>", lambda _: self.answer(False))
+        top.deiconify()
+        top.focus_force()
+        self.tick()
+
+    def settle(self, ok):
+        future = self.future
+        if not future.done():
+            future.get_loop().call_soon_threadsafe(lambda: None if future.done() else future.set_result(ok))
+
+    def answer(self, ok):
+        # A key or click already on its way when the pill appears must not approve it.
+        if ok and time.monotonic() - self.shown < APPROVE_SETTLE_S:
+            return
+        self.close()
+        self.settle(ok)
+
+    def tick(self):
+        if not self.top.winfo_exists():
+            return
+        left = self.wait - (time.monotonic() - self.shown)
+        if self.future.done() or left <= 0:
+            self.answer(False)
+            return
+        self.count.config(text=str(int(left) + 1))
+        self.top.after(200, self.tick)
 
 
 def main():

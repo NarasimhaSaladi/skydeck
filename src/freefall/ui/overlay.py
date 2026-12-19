@@ -23,6 +23,50 @@ FOLLOW_DAMP = 2 * math.sqrt(FOLLOW_K) * 0.72
 REST = (24.0, 20.0)  # tip offset from the pointer, points
 SETTLE_S = 4.0  # done / error fall back to idle
 FPS_MOVE, FPS_DRAW = 60.0, 30.0
+TRAIL_SAMPLES, TRAIL_STEP = 12, 0.022  # Theme.Buddy trail
+TRAIL_MIN_SPEED = 500.0  # px/s: slower than this leaves no trail
+
+
+def ease(u: float) -> float:
+    """easeInOutCubic, the Drop's flight curve."""
+    return 4 * u * u * u if u < 0.5 else 1 - (-2 * u + 2) ** 3 / 2
+
+
+@dataclass
+class Flight:
+    """The Drop's flight: a quadratic Bezier that arcs up the screen (Flight.swift)."""
+
+    start: tuple[float, float]
+    control: tuple[float, float]
+    end: tuple[float, float]
+    duration: float
+    t0: float
+
+    @classmethod
+    def plan(cls, s, t, now: float, speed: float = 1.0, scale: float = 1.0) -> "Flight":
+        dx, dy = t[0] - s[0], t[1] - s[1]
+        d = max(0.001, math.hypot(dx, dy))
+        nx, ny = -dy / d, dx / d
+        if ny > 0 or (ny == 0 and nx > 0):
+            nx, ny = -nx, -ny
+        lift = min(d * 0.22, 110 * scale)
+        control = ((s[0] + t[0]) / 2 + nx * lift, (s[1] + t[1]) / 2 + ny * lift)
+        return cls(tuple(s), control, tuple(t), flight_seconds(d / scale, speed), now)
+
+    def point(self, now: float) -> tuple[float, float]:
+        e = ease(min(1.0, max(0.0, (now - self.t0) / self.duration)))
+        a, b, c = (1 - e) ** 2, 2 * (1 - e) * e, e * e
+        return (
+            a * self.start[0] + b * self.control[0] + c * self.end[0],
+            a * self.start[1] + b * self.control[1] + c * self.end[1],
+        )
+
+    def finished(self, now: float) -> bool:
+        return now >= self.t0 + self.duration
+
+
+def flight_seconds(distance_pt: float, speed: float = 1.0) -> float:
+    return min(max(distance_pt / 900, 0.55), 1.2) / max(0.1, speed)
 
 
 @dataclass
@@ -76,6 +120,9 @@ class Overlay:
         self._noise_db = -60.0
         self._level_at = self.t0
         self.busy = False  # a task is running
+        self.speed = 1.0  # pointer speed (Settings): 0.65 slow, 1.6 fast
+        self._fly: tuple[float, float, float, bool] | None = None  # x, y, hold seconds, ripple on landing
+        self.tip: tuple[float, float] | None = None  # where the Drop's tip is, physical pixels
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
         self.error: str | None = None
@@ -171,6 +218,20 @@ class Overlay:
         self._noise_db = db if db < self._noise_db else self._noise_db + 0.004 * (db - self._noise_db)
         self._target_level = min(1.0, max(0.0, (db - self._noise_db - 4) / 22))
 
+    def fly(self, x: float, y: float, hold: float = 0.0, ripple: bool = False) -> float:
+        """Fly the Drop's tip to a screen point and stay `hold` seconds. The
+        user's pointer never moves. Returns the flight time in seconds."""
+        with self._lock:
+            self._fly = (float(x), float(y), hold, ripple)
+            tip = self.tip
+        if tip is None:
+            return 0.0
+        return flight_seconds(math.hypot(x - tip[0], y - tip[1]), self.speed)
+
+    def ripple(self, x: float, y: float) -> None:
+        with self._lock:
+            self.ripples.append((round(x), round(y), time.monotonic()))
+
     def confirm_start(self, summary: str, total_s: float = 60.0) -> None:
         with self._lock:
             self.confirm = (summary[:1].upper() + summary[1:], time.monotonic(), total_s)
@@ -248,6 +309,7 @@ class Overlay:
 
             W.set_dpi_aware()
             win, rip = W.LayeredWindow("Freefall"), W.LayeredWindow("Freefall click")
+            trl = W.LayeredWindow("Freefall trail")
             self.excluded_from_capture = win.excluded_from_capture
         except Exception as exc:  # no overlay is never fatal for the agent
             self.error = str(exc)
@@ -255,6 +317,10 @@ class Overlay:
             return
         ready.set()
         tip = vel = None
+        flight: Flight | None = None
+        landing: tuple[float, bool] = (0.0, False)  # hold seconds, ripple
+        hold_until = 0.0
+        history: list[tuple[float, float, float]] = []  # recent tip positions: x, y, time
         last_draw = 0.0
         frame = None  # (w, h, ox, oy, scale)
         last = time.monotonic()
@@ -268,16 +334,36 @@ class Overlay:
                 scale = W.monitor_scale_at(cx, cy)
                 left, top, right, bottom = W.work_area_at(cx, cy)
                 goal = (cx + REST[0] * scale, cy + REST[1] * scale)
+                with self._lock:
+                    order, self._fly = self._fly, None
                 if tip is None:
                     tip, vel = list(goal), [0.0, 0.0]
-                elif self.state not in ("working", "waiting"):
+                if order is not None:
+                    flight = Flight.plan(tip, order[:2], now, self.speed, scale)
+                    landing = order[2:]
+                if flight is not None:
+                    tip[:] = flight.point(now)
+                    if flight.finished(now):
+                        tip[:], vel = flight.end, [0.0, 0.0]
+                        hold_until = now + landing[0]
+                        if landing[1]:
+                            self.ripple(*flight.end)
+                        flight = None
+                elif now >= hold_until and self.state != "waiting":
                     for i in (0, 1):
                         acc = FOLLOW_K * (goal[i] - tip[i]) - FOLLOW_DAMP * vel[i]
                         vel[i] += acc * dt
                         tip[i] += vel[i] * dt
-                # Keep the body and its pill on this monitor.
-                tx = min(max(tip[0], left + 4 * scale), right - 40 * scale)
-                ty = min(max(tip[1], top + 4 * scale), bottom - 80 * scale)
+                self.tip = (tip[0], tip[1])
+                history.append((tip[0], tip[1], now))
+                history = [h for h in history if now - h[2] <= TRAIL_SAMPLES * TRAIL_STEP]
+                # Keep the body and its pill on this monitor; a flight lands where it was sent,
+                # the taskbar included.
+                if flight is not None or now < hold_until:
+                    tx, ty = tip
+                else:
+                    tx = min(max(tip[0], left + 4 * scale), right - 40 * scale)
+                    ty = min(max(tip[1], top + 4 * scale), bottom - 80 * scale)
                 flip = tx + (13 + 24 + 240) * scale > right
                 if frame is None or now - last_draw >= 1 / FPS_DRAW:
                     img, (ox, oy) = R.render(self.view(now, flip), scale)
@@ -297,7 +383,15 @@ class Overlay:
                     rip.show(R.premultiplied_bgra(im), im.width, im.height, x0 - im.width // 2, y0 - im.height // 2)
                 else:
                     rip.hide()
+                first = history[0]
+                fast = math.hypot(tip[0] - first[0], tip[1] - first[1]) / max(0.02, now - first[2]) > TRAIL_MIN_SPEED
+                if fast and len(history) > 2:
+                    im, (lx, ly) = R.render_trail([(h[0], h[1]) for h in history[:-1]], scale)
+                    trl.show(R.premultiplied_bgra(im), im.width, im.height, lx, ly)
+                else:
+                    trl.hide()
                 time.sleep(max(0.0, 1 / FPS_MOVE - (time.monotonic() - now)))
         finally:
             win.close()
             rip.close()
+            trl.close()

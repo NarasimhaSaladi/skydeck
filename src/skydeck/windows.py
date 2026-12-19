@@ -15,41 +15,32 @@ def exclude(hwnd):
     return bool(ctypes.windll.user32.SetWindowDisplayAffinity(wintypes.HWND(hwnd), 0x11))
 
 
-class StopBar:
-    """Keep Stop accessible without activating a window over the target app."""
+def hwnd_of(window):
+    """The top-level HWND of a Tk window."""
+    return int(window.wm_frame(), 16)
 
-    def __init__(self, stop, mode):
-        self.stop = stop
-        self.hwnd = win32gui.CreateWindowEx(
-            wc.WS_EX_TOPMOST | wc.WS_EX_TOOLWINDOW | wc.WS_EX_NOACTIVATE,
-            "BUTTON",
-            f"{mode}    /    Stop",
-            wc.WS_POPUP | wc.BS_PUSHBUTTON,
-            ctypes.windll.user32.GetSystemMetrics(0) - 182,
-            14,
-            164,
-            36,
-            0,
-            0,
-            0,
-            None,
+
+def round_corners(hwnd):
+    """Windows 11 rounded corners and shadow for a borderless window; a no-op on Windows 10."""
+    try:
+        ctypes.windll.dwmapi.DwmSetWindowAttribute(
+            wintypes.HWND(hwnd), 33, ctypes.byref(ctypes.c_int(2)), ctypes.sizeof(ctypes.c_int)
         )
-        self.original = win32gui.SetWindowLong(self.hwnd, wc.GWL_WNDPROC, self.proc)
-        if not exclude(self.hwnd):
-            self.close()
-            raise RuntimeError("Cannot exclude the Stop bar from screen capture.")
-        win32gui.ShowWindow(self.hwnd, wc.SW_SHOWNOACTIVATE)
+    except (OSError, AttributeError):
+        pass
 
-    def proc(self, hwnd, msg, wparam, lparam):
-        if msg == wc.WM_LBUTTONDOWN:
-            self.stop()
-            return 0
-        if msg == wc.WM_MOUSEACTIVATE:
-            return wc.MA_NOACTIVATE
-        return win32gui.CallWindowProc(self.original, hwnd, msg, wparam, lparam)
 
-    def close(self):
-        win32gui.DestroyWindow(self.hwnd)
+def clip_children(widget):
+    """Stop a Tk widget used as a background image from painting over the widgets placed inside it."""
+    hwnd = widget.winfo_id()
+    style = win32gui.GetWindowLong(hwnd, wc.GWL_STYLE)
+    win32gui.SetWindowLong(hwnd, wc.GWL_STYLE, style | wc.WS_CLIPCHILDREN)
+
+
+def no_activate(hwnd):
+    """Clicks reach the window, but it never takes focus from the app being driven."""
+    style = win32gui.GetWindowLong(hwnd, wc.GWL_EXSTYLE)
+    win32gui.SetWindowLong(hwnd, wc.GWL_EXSTYLE, style | wc.WS_EX_NOACTIVATE | wc.WS_EX_TOOLWINDOW)
 
 
 def shortcut(send):
@@ -70,8 +61,8 @@ def shortcut(send):
 def marker(root, x, y):
     image = Image.new("RGBA", (72, 72))
     pen = ImageDraw.Draw(image)
-    pen.ellipse((4, 4, 67, 67), outline="#111827", width=8)
-    pen.ellipse((6, 6, 65, 65), outline="#56efd0", width=4)
+    pen.ellipse((4, 4, 67, 67), outline="#15171c", width=8)
+    pen.ellipse((6, 6, 65, 65), outline="#ff7246", width=4)
     window = LayeredWindow("Skydeck target")
     window.show(premultiplied_bgra(image), 72, 72, x - 36, y - 36)
     root.after(3500, window.close)
