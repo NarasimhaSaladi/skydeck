@@ -40,7 +40,7 @@ from freefall.safety import SafetyGate
 from freefall.tasks import TaskStore
 from freefall.ui.overlay import Flight
 
-from . import launcher, uia, windows
+from . import gemini, launcher, secret, uia, windows
 from .judge import Judge
 from .settings import PACE, POINTER, THINKING, Settings
 
@@ -80,14 +80,46 @@ def instant_intent(text, app=None):
     return instant.match(plain, platform="windows", app=app, now=time.monotonic())
 
 
+def hosted(settings):
+    """True when Gemini, not the Spark, plans, judges and points."""
+    return settings is not None and settings.backend == "Gemini"
+
+
+def ready(settings):
+    """Raise, in words for the user, when the chosen models cannot be reached at all."""
+    if hosted(settings):
+        if not secret.read():
+            raise ValueError("Paste your Gemini API key in Settings, or switch Models back to Local.")
+    elif not SPARK:
+        raise ValueError("Set SKYDECK_SPARK_URL to your trusted Spark API base URL ending in /v1.")
+
+
 def planner(settings):
+    if hosted(settings):
+        return gemini.planner(settings.gemini_model, secret.read(), settings.thinking)
     return OpenAICompatibleProvider(THINKING[settings.thinking], None, SPARK)
+
+
+def judge(settings=None):
+    """The decision model: Sage on the Spark, or Gemini."""
+    if hosted(settings):
+        return gemini.GeminiJudge(secret.read(), settings.gemini_model)
+    return Judge(SPARK, PLANNER)
+
+
+def grounder(settings=None):
+    """The click model: Deixis on the Spark, or Gemini."""
+    if hosted(settings):
+        return gemini.GeminiGrounder(secret.read(), settings.gemini_model)
+    return DeixisGrounder(SPARK)
 
 
 async def warm(mode="Practice", settings=None):
     """Open the connection and prime the server's prompt cache before the user presses Run,
     so the first turn does not pay for either. Sends the system prompt only: no screen, no task."""
     settings = settings or Settings()
+    if hosted(settings):
+        return False  # a hosted model keeps no cache for us, and every request is billed
     guide = mode == "Guide"
     key = f"{THINKING[settings.thinking]}/{guide}"
     if not SPARK or mode == "Find" or time.monotonic() - _warmed.get(key, -WARM_EVERY_S) < WARM_EVERY_S:
@@ -194,9 +226,9 @@ CHANGES_TASK = Question(
 )
 
 
-async def changes_task(running, said, decider=None):
+async def changes_task(running, said, decider=None, settings=None):
     """P(what the user said while a task runs is about that task). None when nobody can judge it."""
-    decider = decider or Judge(SPARK, PLANNER)
+    decider = decider or judge(settings)
     try:
         async with asyncio.timeout(5.0):
             answers = await decider.decide([CHANGES_TASK], text=f"Running task: {running!r}\nThe user just said: {said!r}")
@@ -223,11 +255,11 @@ REFUSES = Question(
 )
 
 
-async def spoken_answer(step, said, decider=None):
+async def spoken_answer(step, said, decider=None, settings=None):
     """What the user said while a risky step waits for permission: True (go ahead), False
     (do not) or None (not an answer, or nobody could judge it). Yes needs more certainty
     than no: talk that only starts with "yes" must not approve a step."""
-    decider = decider or Judge(SPARK, PLANNER)
+    decider = decider or judge(settings)
     try:
         async with asyncio.timeout(5.0):
             answers = await decider.decide(
@@ -262,7 +294,9 @@ def unseen_steer(brain):
     return any(note in brain.feedback for note in getattr(brain, "steered", []))
 
 
-async def listen(stop, *, ask, refine, halt, event=None, level=None, chunks=None, stt=None, decider=None):
+async def listen(
+    stop, *, ask, refine, halt, event=None, level=None, chunks=None, stt=None, decider=None, settings=None
+):
     """Hands-free voice until `stop` (a threading.Event) is set, like Freefall's VoicePipeline:
     the mic stays open, Whisper re-reads the utterance every PARTIAL_EVERY_S, and the decision
     model judges whether speech is meant for Skydeck. No wake word, no Run button.
@@ -276,7 +310,8 @@ async def listen(stop, *, ask, refine, halt, event=None, level=None, chunks=None
     Speech the judge cannot rule on starts nothing (fails closed)."""
     stt = stt or LocalSTT()
     if decider is None:
-        decider = Judge(SPARK, PLANNER)
+        ready(settings)
+        decider = judge(settings)
     early = False
 
     def intent(text):
@@ -456,9 +491,8 @@ async def run(
     result) pairs of the tasks before this one, so a follow-up can say "that" or "again"."""
     if mode not in MODES or not text.strip():
         raise ValueError("Choose a mode and enter a task.")
-    if not SPARK:
-        raise ValueError("Set SKYDECK_SPARK_URL to your trusted Spark API base URL ending in /v1.")
     settings = settings or Settings()
+    ready(settings)
     live = mode == "Live"
     speed = POINTER[settings.pointer_speed]
     if stage:
@@ -489,7 +523,7 @@ async def run(
                 frame = await ring.wait_first()
                 if not frame:
                     raise RuntimeError("No screen available")
-                point = await DeixisGrounder(SPARK).locate(text, frame)
+                point = await grounder(settings).locate(text, frame)
                 if point is None:
                     return "Not found on the primary display."
                 x, y = Mapping.for_frame(frame).to_global(*point)
@@ -498,7 +532,7 @@ async def run(
                 mark(round(x), round(y))
                 return f"Marked ({x:.0f}, {y:.0f}) on the primary display. No click sent."
 
-            sage = Judge(SPARK, PLANNER)
+            sage = judge(settings)
             front = WinFrontApp()
             # The app's controls by name (UI Automation), so the planner presses #N instead of guessing pixels.
             elements = uia.UiaStore(display) if settings.elements else None
@@ -546,7 +580,7 @@ async def run(
                 tasks=tasks,
                 printer=tell,
                 cursor=cursor_position,
-                pointer=None if mode == "Guide" else DeixisGrounder(SPARK),
+                pointer=None if mode == "Guide" else grounder(settings),
                 front_app=front if live else None,
                 elements=None if script else elements,
                 focus_reader=focused_element if live else None,

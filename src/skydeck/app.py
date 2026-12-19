@@ -17,10 +17,10 @@ from freefall.safety import KillSwitch
 from freefall.ui import render as R
 from freefall.ui.overlay import Overlay
 
-from . import engine, launcher, windows
+from . import engine, gemini, launcher, secret, windows
 from . import settings as prefs
 from .journal import Journal
-from .settings import PACE, POINTER, THINKING
+from .settings import BACKENDS, PACE, POINTER, THINKING
 
 BG, CARD, FIELD, EDGE, RAISED = "#17181d", "#1d1f26", "#111318", "#2a2d36", "#2c2f39"
 INK, INK2, INK3 = "#f3f4f7", "#a4a9b5", "#6d7380"
@@ -311,8 +311,15 @@ class Deck:
         self.feed.tag_configure("bad", foreground=CUTAWAY)
         self.feed.tag_configure("dim", foreground=INK2)
         self.feed.tag_configure("gap", font=(FONT, 4))
+        # The settings scroll when the bar would not fit the screen.
         self.panel = tk.Frame(root, bg=BG)
-        self.build_settings(self.panel)
+        self.sheet = tk.Canvas(self.panel, bg=BG, highlightthickness=0, bd=0)
+        self.sheet.pack(fill="both", expand=True)
+        self.sheet_in = tk.Frame(self.sheet, bg=BG)
+        self.sheet.create_window(0, 0, anchor="nw", window=self.sheet_in, width=px(inner))
+        self.build_settings(self.sheet_in)
+        self.sheet_in.bind("<Configure>", lambda _: self.fit_settings())
+        root.bind_all("<MouseWheel>", self.wheel_settings)
 
         self.foot = tk.Frame(root, bg=BG)
         self.foot.pack(fill="x", padx=px(PAD), pady=(px(10), px(12)))
@@ -328,7 +335,7 @@ class Deck:
 
         def row(label, note=""):
             f = tk.Frame(panel, bg=BG)
-            f.pack(fill="x", pady=px(4))
+            f.pack(fill="x", pady=px(3))
             left = tk.Frame(f, bg=BG)
             left.pack(side="left")
             tk.Label(left, text=label, bg=BG, fg=INK, font=(FONT, 10), anchor="w").pack(anchor="w")
@@ -357,6 +364,9 @@ class Deck:
             self.controls[name] = lambda: value.config(text=f"{getattr(self.settings, name)}{unit}")
 
         tk.Label(panel, text="Settings", bg=BG, fg=INK3, font=(FONT, 9, "bold"), anchor="w").pack(fill="x")
+        choice("backend", BACKENDS, "Models", "Local: your Spark over Tailscale.  Gemini: Google's API")
+        self.models_row = panel.winfo_children()[-1]
+        self.build_gemini(row)
         number("max_turns", "Turns per task", 1, note="How many times the planner may look and act in Live")
         number("max_seconds", "Time limit", 30, " s")
         choice("pace", tuple(PACE), "Pace", "Careful waits longer for the screen to settle after each step")
@@ -371,6 +381,79 @@ class Deck:
         for refresh in self.controls.values():
             refresh()
 
+    def build_gemini(self, row):
+        """The Gemini key and model. The key goes to Windows Credential Manager, never to a file."""
+        px = self.px
+        self.gem_note = tk.StringVar()
+        f = row("Gemini API key")
+        tk.Label(f.winfo_children()[0], textvariable=self.gem_note, bg=BG, fg=INK3, font=(FONT, 8), anchor="w").pack(
+            anchor="w"
+        )
+        self.chip(f, "Test", self.test_gemini, 44, 28).pack(side="right")
+        self.chip(f, "Save", self.save_gemini, 44, 28).pack(side="right", padx=px(4))
+        self.gem_key = tk.Entry(
+            f, show="\u2022", width=18, bg=FIELD, fg=INK, insertbackground=INK, bd=0, font=("Consolas", 10),
+            highlightthickness=1, highlightbackground=EDGE, highlightcolor=CANOPY,
+        )  # fmt: skip
+        self.gem_key.pack(side="right", ipady=px(4))
+        self.gem_key.bind("<Return>", lambda _: self.save_gemini())
+        g = row("Gemini model", "Plans, judges and points. Save applies it")
+        self.gem_model = tk.Entry(
+            g, width=24, bg=FIELD, fg=INK, insertbackground=INK, bd=0, font=("Consolas", 10),
+            highlightthickness=1, highlightbackground=EDGE, highlightcolor=CANOPY,
+        )  # fmt: skip
+        self.gem_model.insert(0, self.settings.gemini_model)
+        self.gem_model.pack(side="right", ipady=px(4))
+        self.gem_model.bind("<Return>", lambda _: self.save_gemini())
+        self.gem_note.set("Saved in Windows Credential Manager" if secret.read() else "Not set  \u00b7  paste it and press Save")
+        self.gem_rows = (f, g)
+        self.show_gemini()
+
+    def show_gemini(self):
+        """The key and model rows belong to Gemini: they show only while it is chosen."""
+        for r in self.gem_rows:
+            r.pack_forget()
+        if engine.hosted(self.settings):
+            after = self.models_row
+            for r in self.gem_rows:
+                r.pack(fill="x", pady=self.px(3), after=after)
+                after = r
+
+    def fit_settings(self):
+        """Give the settings the height they need, or what the screen has left, and scroll the rest."""
+        need = self.sheet_in.winfo_reqheight()
+        room = self.root.winfo_screenheight() - self.root.winfo_rooty() - self.px(300)
+        self.sheet.config(height=min(need, max(self.px(220), room)), scrollregion=(0, 0, 0, need))
+
+    def wheel_settings(self, event):
+        if self.panel.winfo_manager() and self.sheet_in.winfo_reqheight() > self.sheet.winfo_height():
+            self.sheet.yview_scroll(-1 if event.delta > 0 else 1, "units")
+
+    def save_gemini(self):
+        """Store a pasted key (an empty box keeps the saved one) and the model name."""
+        key = self.gem_key.get().strip()
+        ok = secret.write(key) if key else True
+        self.gem_key.delete(0, "end")
+        self.settings.gemini_model = self.gem_model.get()
+        prefs.save(self.settings, self.file)
+        self.gem_model.delete(0, "end")
+        self.gem_model.insert(0, self.settings.gemini_model)
+        saved = bool(secret.read())
+        self.gem_note.set(
+            "Windows could not store the key" if not ok
+            else "Saved in Windows Credential Manager" if saved
+            else "Not set  \u00b7  paste it and press Save"
+        )  # fmt: skip
+        if ok and saved:
+            self.test_gemini()
+
+    def test_gemini(self):
+        self.gem_note.set("Testing\u2026")
+        job = self.runner.submit(gemini.check(secret.read(), self.settings.gemini_model))
+        job.add_done_callback(
+            lambda f: self.send("gemini", "Test failed" if f.cancelled() or f.exception() else f.result())
+        )
+
     def change(self, name, value):
         if self.busy:
             return
@@ -382,6 +465,11 @@ class Deck:
             self.buddy()
         if name == "thinking":
             self.warm()
+        if name == "backend":
+            self.show_gemini()
+            if self.ears:
+                self.deafen()  # the listener was judging with the other models
+                self.help.set("Models changed  \u00b7  press the microphone to listen again")
 
     def placeholder(self):
         if self.text.get():
@@ -404,6 +492,9 @@ class Deck:
             self.rule.pack(before=self.foot, fill="x", pady=(self.px(10), 0))
             target = self.panel if which == "settings" else self.feed
             target.pack(before=self.foot, fill="x", padx=self.px(PAD), pady=(self.px(10), 0))
+            if which == "settings":
+                self.root.update_idletasks()
+                self.fit_settings()
 
     def toggle_settings(self):
         if self.panel.winfo_manager():
@@ -551,6 +642,7 @@ class Deck:
                 halt=lambda: self.send("halt", None),
                 event=event,
                 level=lambda pcm: self.overlay and self.overlay.mic(pcm),
+                settings=self.settings,
             )
         )
         job.add_done_callback(lambda f: self.send("deaf", (stop, None if f.cancelled() else f.exception())))
@@ -605,7 +697,7 @@ class Deck:
             self.enqueue(text)
             return
         task = self.job
-        job = self.runner.submit(engine.changes_task(self.request, text))
+        job = self.runner.submit(engine.changes_task(self.request, text, settings=self.settings))
         job.add_done_callback(
             lambda f: self.send("routed", (task, text, None if f.cancelled() or f.exception() else f.result()))
         )
@@ -648,7 +740,8 @@ class Deck:
         self.partial = partial
         self.brain = self.pending = None
         self.steps = []
-        self.log.write("task", text=self.request, mode=self.mode, partial=partial)
+        models = self.settings.gemini_model if engine.hosted(self.settings) else "local"
+        self.log.write("task", text=self.request, mode=self.mode, partial=partial, models=models)
         self.entry.config(state="disabled")
         self.go.config(text="Stop")
         self.lit("Working")
@@ -809,6 +902,8 @@ class Deck:
                 self.stop() if self.busy else self.show()
             elif kind == "status":
                 self.lit(value)
+            elif kind == "gemini":
+                self.gem_note.set(value[:70])
             elif kind == "voice":
                 if self.pill:
                     self.pill.heard(*value)
@@ -816,7 +911,7 @@ class Deck:
                 if asking and value[0] in ("final", "ignored", "waiting") and value[1]:
                     # A step waits for permission: whatever was said is judged as its answer.
                     said = value[1]
-                    job = self.runner.submit(engine.spoken_answer(asking[1], said))
+                    job = self.runner.submit(engine.spoken_answer(asking[1], said, settings=self.settings))
                     job.add_done_callback(
                         lambda f, a=asking, s=said: self.send(
                             "answered", (a[0], s, None if f.cancelled() or f.exception() else f.result())

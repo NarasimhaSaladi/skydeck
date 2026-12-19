@@ -381,6 +381,83 @@ def test_a_spoken_answer_needs_a_clear_yes_and_unrelated_talk_answers_nothing():
     assert answer("yeah go ahead", Mock(decide=AsyncMock(side_effect=RuntimeError("down")))) is None  # fails closed
 
 
+class _FakeGemini:
+    """Gemini's chat endpoint: records each request and answers with the next reply."""
+
+    def __init__(self, *replies, status=200):
+        self.replies, self.status, self.sent = list(replies), status, []
+
+    async def post(self, url, json, headers, timeout):
+        self.sent.append((url, json, headers))
+        text = self.replies.pop(0) if self.replies else ""
+        body = {"choices": [{"message": {"content": text}}], "usage": {"prompt_tokens": 9, "completion_tokens": 3}}
+        return Mock(status_code=self.status, text="API key not valid", json=lambda: body)
+
+
+def test_gemini_judges_and_points_through_the_chat_api_and_fails_closed(monkeypatch):
+    from freefall.decide import base as dq
+    from freefall.decide.base import MalformedDecision
+    from freefall.types import Frame
+    from skydeck import gemini
+
+    def frame():
+        from io import BytesIO
+
+        buf = BytesIO()
+        Image.new("RGB", (800, 480)).save(buf, "JPEG")
+        return Frame(seq=1, t=0.0, jpeg=buf.getvalue(), width=800, height=480)
+
+    fake = _FakeGemini(
+        '```json\n{"answers": [{"name": "step_done", "type": "predicate", "probability": 0.91}]}\n```',
+        '{"answers": [{"name": "risk", "type": "score", "score": 4}]}',
+        '{"x": 500, "y": 250}',
+        '{"not_found": true}',
+        "sorry, I cannot",
+    )
+    monkeypatch.setattr(gemini, "client", lambda url: fake)
+    judge = gemini.GeminiJudge("secret-key", "gemini-helium")
+    done = asyncio.run(judge.decide([dq.step_done()], text="Saved the file", images=[frame()]))
+    assert done[0].probability == 0.91 and done[0].backend == "gemini:gemini-helium"
+    url, body, headers = fake.sent[0]
+    assert url == gemini.URL + "/chat/completions" and headers == {"authorization": "Bearer secret-key"}
+    assert body["reasoning_effort"] == "minimal" and "stream" not in body  # plain request, not the Live API
+    assert body["messages"][1]["content"][0]["type"] == "image_url"
+    risk = asyncio.run(judge.decide([dq.risk()], text="press delete", images=[frame()]))
+    assert risk[0].score == 4 and all(p["type"] == "text" for p in fake.sent[1][1]["messages"][1]["content"])
+
+    point = gemini.GeminiGrounder("secret-key", "gemini-4-neon")
+    assert asyncio.run(point.locate("the Save button", frame())) == (400, 120)
+    assert fake.sent[2][1]["reasoning_effort"] == "low"  # only gemini-helium takes "minimal"
+    assert asyncio.run(point.locate("the Save button", frame())) is None
+
+    with pytest.raises(MalformedDecision):  # words instead of answers: nothing is read as "no risk"
+        asyncio.run(judge.decide([dq.risk()], text="press delete"))
+    monkeypatch.setattr(gemini, "client", lambda url: _FakeGemini(status=403))
+    with pytest.raises(MalformedDecision) as refused:
+        asyncio.run(judge.decide([dq.risk()], text="press delete"))
+    assert "API key" in str(refused.value) and "secret-key" not in str(refused.value)
+    assert "refused the API key" in asyncio.run(gemini.check("secret-key", "gemini-helium"))
+
+
+def test_gemini_backend_plans_with_gemini_and_needs_a_key(monkeypatch, screen):
+    from skydeck import gemini, secret
+    from skydeck.settings import Settings
+
+    provider = FakeProvider(script=['say "hi"\ndone "hi"\n'])
+    built = Mock(return_value=provider)
+    monkeypatch.setattr(gemini, "OpenAICompatibleProvider", built)
+    monkeypatch.setattr(engine, "SPARK", "")  # Gemini must not need the Spark at all
+    settings = Settings(backend="Gemini", gemini_model="gemini-4-neon")
+    monkeypatch.setattr(secret, "read", lambda: "")
+    with pytest.raises(ValueError, match="Gemini API key"):
+        asyncio.run(engine.run("say hi", "Guide", KillSwitch(), Mock(), None, Mock(), settings=settings))
+    monkeypatch.setattr(secret, "read", lambda: "k")
+    monkeypatch.setattr(gemini, "GeminiJudge", Mock(return_value=FakeDecider()))
+    assert "hi" in asyncio.run(engine.run("say hi", "Guide", KillSwitch(), Mock(), None, Mock(), settings=settings))
+    built.assert_called_once_with("gemini-4-neon", "k", gemini.URL, vendor="gemini", reasoning_effort="low")
+    assert Settings(backend="Bing", gemini_model=" ").clean().backend == "Local"
+
+
 def test_journal_keeps_one_line_per_event_and_never_raises(tmp_path):
     import json
 

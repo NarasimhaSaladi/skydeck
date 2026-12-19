@@ -8,6 +8,7 @@ from pathlib import Path
 PACE = {"Careful": 2.5, "Balanced": 1.5, "Fast": 0.8}  # seconds to wait for the screen to react
 POINTER = {"Slow": 0.65, "Normal": 1.0, "Fast": 1.6}
 THINKING = {"Off": "qwen3.8-flash-next", "On": "qwen3.8-flash-next-thinking"}
+BACKENDS = ("Local", "Gemini")
 
 
 @dataclass
@@ -24,8 +25,12 @@ class Settings:
     elements: bool = True  # the planner sees the app's controls by name (UI Automation)
     show_buddy: bool = True
     mode: str = "Practice"
+    backend: str = "Local"  # whose models plan, judge and point: "Local" (the Spark) or "Gemini"
+    gemini_model: str = "gemini-helium"
 
     def clean(self):
+        self.backend = self.backend if self.backend in BACKENDS else "Local"
+        self.gemini_model = str(self.gemini_model).strip()[:80] or "gemini-helium"
         self.max_turns = min(40, max(1, int(self.max_turns)))
         self.max_seconds = min(900, max(20, int(self.max_seconds)))
         self.countdown = min(120, max(5, int(self.countdown)))
