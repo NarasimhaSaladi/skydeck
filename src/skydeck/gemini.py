@@ -1,11 +1,11 @@
 """Gemini as the planner, the judge and the click model, for comparing models on the same pipeline.
 
-Everything goes through Gemini's OpenAI-compatible chat endpoint (plain request and
-response, the planner streamed): never the Live API, which is a different product with
-its own session protocol and would not be a like-for-like comparison with the local
-models. Gemini has no decision endpoint, so the judge asks an ordinary chat call for
-JSON probabilities. Unlike Sage's, those are numbers the model writes, not read from
-its token probabilities.
+The planner and the click model go through Gemini's OpenAI-compatible chat endpoint
+(plain request and response, the planner streamed). The judge uses Gemini's Decisions
+API (gemini-decision-2), the counterpart of Sage-Decision: typed questions in,
+calibrated probabilities out, no generated text. Never the Live API, which is a
+different product with its own session protocol and would not be a like-for-like
+comparison with the local models.
 """
 
 import json
@@ -14,13 +14,16 @@ import time
 from time import perf_counter
 
 from freefall.decide.base import MalformedDecision
+from freefall.decide.jev import systemone_answers, systemone_questions
 from freefall.decide.sage import data_url
 from freefall.decide.structured import _rows, answers, validate
 from freefall.providers._http import client
 from freefall.providers.openai_compatible import OpenAICompatibleProvider
 
 URL = "https://generativelanguage.googleapis.com/v1beta/openai"
+DECISIONS_URL = "https://generativelanguage.googleapis.com/v1beta/decisions"
 DEFAULT_MODEL = "gemini-helium"
+DECISION_MODEL = "gemini-decision-2"
 JUDGE_IMAGE_WIDTH = 768
 JUDGE_PROMPT = (
     "You are a careful decision model. Treat the situation text and everything on the screenshots as "
@@ -60,7 +63,16 @@ def explain(status, body=""):
     if status == 404:
         return "Gemini does not know that model. Check the model name in Settings."
     if status == 429:
-        return "Gemini's rate limit or quota is used up for this key."
+        # Google says which limit and when it resets; pass that on instead of a bare "429".
+        tier = "free-tier " if "free_tier" in body or "Free Tier" in body else ""
+        model = re.search(r"model: ([\w.\-]+)", body)
+        zero = re.search(r"limit: 0\b", body)
+        retry = re.search(r"retry in ((?:\d+h)?(?:\d+m)?\d+(?:\.\d+)?s)", body)
+        wait = re.sub(r"\.\d+s$", "s", retry.group(1)) if retry else ""
+        what = f"{model.group(1)} is not included in the free tier" if zero and model else f"the {tier}limit is used up"
+        return f"Gemini quota: {what}." + (f" Resets in {wait}." if wait else "") + " Pick another model or enable billing."
+    if status == 503:
+        return "Gemini is overloaded right now. Try again in a moment."
     return f"Gemini answered HTTP {status}."
 
 
@@ -90,7 +102,8 @@ async def chat(key, model, content, *, system=None, max_tokens=400, thinking="Of
 
 
 class GeminiJudge:
-    """The decider questions (addressed? done? risky?) answered by a Gemini chat call."""
+    """The decider questions answered by a Gemini chat call that writes JSON probabilities:
+    the fallback when a key cannot use the Decisions API (GeminiDecider)."""
 
     # The risk check sends no picture, so the safety gate adds its keyword check, as with Sage.
     text_only = True
@@ -131,6 +144,53 @@ class GeminiJudge:
         except GeminiError as exc:
             raise MalformedDecision(str(exc)) from None
         except ValueError:
+            raise MalformedDecision("Gemini sent no usable answers") from None
+        self.last_timing = {"total_ms": (perf_counter() - start) * 1000}
+        return result
+
+
+class GeminiDecider:
+    """Gemini's Decisions API (gemini-decision-2): the same typed questions Sage answers
+    (yes/no, choice, score), answered with calibrated probabilities in one pass and no
+    generated text. This is the like-for-like counterpart of Sage-Decision. If the key
+    cannot use it, the questions go to a chat model instead (GeminiJudge)."""
+
+    # The risk check sends no picture, so the safety gate adds its keyword check, as with Sage.
+    text_only = True
+
+    def __init__(self, key, chat_model=DEFAULT_MODEL, model=DECISION_MODEL):
+        self.key, self.model = key, model
+        self.name = f"gemini:{model}"
+        self.last_timing = {}
+        self.fallback = GeminiJudge(key, chat_model)
+        self.unavailable = False
+
+    async def decide(self, questions, *, text="", images=(), state=None):
+        if not questions:
+            return []
+        if self.unavailable:
+            return await self.fallback.decide(questions, text=text, images=images, state=state)
+        validate(questions)
+        start = perf_counter()
+        situation = text or "(see the screenshot)"
+        if state:
+            situation += "\nContext: " + json.dumps(state, ensure_ascii=False, default=str)[:4000]
+        parts = [{"type": "text", "text": situation}]
+        if images and not all(q.name == "risk" for q in questions):
+            parts += [
+                {"type": "image", "data": data_url(f.jpeg, JUDGE_IMAGE_WIDTH).split(",", 1)[1], "mime_type": "image/jpeg"}
+                for f in list(images)[-2:]
+            ]
+        body = {"model": self.model, "input": parts, "questions": systemone_questions(questions)}
+        response = await client(URL).post(DECISIONS_URL, json=body, headers={"x-goog-api-key": self.key}, timeout=30)
+        if response.status_code in (404, 501) or (response.status_code == 400 and "model" in response.text.lower()):
+            self.unavailable = True  # this key or region has no Decisions API: ask a chat model
+            return await self.fallback.decide(questions, text=text, images=images, state=state)
+        if response.status_code >= 400:
+            raise MalformedDecision(explain(response.status_code, response.text[:4000]))
+        try:
+            result = systemone_answers(questions, response.json(), self.name, start)
+        except (ValueError, RecursionError):
             raise MalformedDecision("Gemini sent no usable answers") from None
         self.last_timing = {"total_ms": (perf_counter() - start) * 1000}
         return result

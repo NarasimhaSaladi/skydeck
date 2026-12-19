@@ -101,9 +101,9 @@ def planner(settings):
 
 
 def judge(settings=None):
-    """The decision model: Sage on the Spark, or Gemini."""
+    """The decision model: Sage on the Spark, or Gemini's Decisions API."""
     if hosted(settings):
-        return gemini.GeminiJudge(secret.read(), settings.gemini_model)
+        return gemini.GeminiDecider(secret.read(), settings.gemini_model)
     return Judge(SPARK, PLANNER)
 
 

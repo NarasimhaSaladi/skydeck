@@ -397,9 +397,55 @@ class _FakeGemini:
 
     async def post(self, url, json, headers, timeout):
         self.sent.append((url, json, headers))
-        text = self.replies.pop(0) if self.replies else ""
-        body = {"choices": [{"message": {"content": text}}], "usage": {"prompt_tokens": 9, "completion_tokens": 3}}
-        return Mock(status_code=self.status, text="API key not valid", json=lambda: body)
+        reply = self.replies.pop(0) if self.replies else ""
+        if isinstance(reply, int):  # an HTTP error for this one call
+            return Mock(status_code=reply, text=self.error, json=dict)
+        if isinstance(reply, dict):  # a Decisions API reply
+            return Mock(status_code=self.status, text=self.error, json=lambda: reply)
+        body = {"choices": [{"message": {"content": reply}}], "usage": {"prompt_tokens": 9, "completion_tokens": 3}}
+        return Mock(status_code=self.status, text=self.error, json=lambda: body)
+
+    error = "API key not valid"
+
+
+def test_gemini_decisions_api_answers_like_sage_falls_back_to_chat_and_explains_quota(monkeypatch):
+    from io import BytesIO
+
+    from freefall.decide import base as dq
+    from freefall.decide.base import MalformedDecision
+    from freefall.types import Frame
+    from skydeck import gemini
+
+    buf = BytesIO()
+    Image.new("RGB", (800, 480)).save(buf, "JPEG")
+    shot = Frame(seq=1, t=0.0, jpeg=buf.getvalue(), width=800, height=480)
+    fake = _FakeGemini(
+        {"answers": {"step_done": {"type": "noul", "noul": 0.97, "confidence": 0.97}}},
+        {"answers": {"risk": {"type": "score", "score": 3.6, "probabilities": {"0": 0, "1": 0, "2": 0, "3": 0.4, "4": 0.6}}}},
+        404,
+        '{"answers": [{"name": "step_done", "type": "predicate", "probability": 0.4}]}',
+        429,
+    )
+    fake.error = (
+        "Quota exceeded for metric: generate_content_free_tier_requests, limit: 0, model: gemini-4-carbon, "
+        "description: requests per day limit exceeded on Free Tier.\nPlease retry in 23h44m15.66s."
+    )
+    monkeypatch.setattr(gemini, "client", lambda url: fake)
+    decider = gemini.GeminiDecider("secret-key", "gemini-4-carbon")
+    done = asyncio.run(decider.decide([dq.step_done()], text="Saved the file", images=[shot]))
+    url, body, headers = fake.sent[0]
+    assert done[0].probability == 0.97 and done[0].backend == "gemini:gemini-decision-2"
+    assert url == gemini.DECISIONS_URL and headers == {"x-goog-api-key": "secret-key"}
+    assert body["questions"]["step_done"]["type"] == "noul" and body["input"][1]["type"] == "image"
+    assert asyncio.run(decider.decide([dq.risk()], text="press delete", images=[shot]))[0].score == 3.6
+    assert [p["type"] for p in fake.sent[1][1]["input"]] == ["text"]  # the risk check sends no picture
+    # A key without the Decisions API: the same question goes to the chat model, from then on.
+    assert asyncio.run(decider.decide([dq.step_done()], text="Saved"))[0].probability == 0.4
+    assert decider.unavailable and fake.sent[3][0] == gemini.URL + "/chat/completions"
+    with pytest.raises(MalformedDecision) as full:  # the quota error says which limit, and never the key
+        asyncio.run(decider.decide([dq.step_done()], text="Saved"))
+    assert "gemini-4-carbon is not included in the free tier" in str(full.value) and "23h44m15s" in str(full.value)
+    assert "secret-key" not in str(full.value)
 
 
 def test_gemini_judges_and_points_through_the_chat_api_and_fails_closed(monkeypatch):
@@ -460,7 +506,7 @@ def test_gemini_backend_plans_with_gemini_and_needs_a_key(monkeypatch, screen):
     with pytest.raises(ValueError, match="Gemini API key"):
         asyncio.run(engine.run("say hi", "Guide", KillSwitch(), Mock(), None, Mock(), settings=settings))
     monkeypatch.setattr(secret, "read", lambda: "k")
-    monkeypatch.setattr(gemini, "GeminiJudge", Mock(return_value=FakeDecider()))
+    monkeypatch.setattr(gemini, "GeminiDecider", Mock(return_value=FakeDecider()))
     assert "hi" in asyncio.run(engine.run("say hi", "Guide", KillSwitch(), Mock(), None, Mock(), settings=settings))
     built.assert_called_once_with("gemini-4-neon", "k", gemini.URL, vendor="gemini", reasoning_effort="low")
     assert Settings(backend="Bing", gemini_model=" ").clean().backend == "Local"
