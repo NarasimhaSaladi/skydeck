@@ -29,6 +29,12 @@ ALIASES = {
     "powerpoint": "powerpoint",
 }
 FOLDERS = ("Downloads", "Documents", "Desktop", "Pictures", "Music", "Videos")
+# Browsers with profiles: Start name -> (program, profile folder under %LOCALAPPDATA%, word for it).
+BROWSERS = {
+    "google chrome": ("chrome.exe", r"Google\Chrome\User Data", "chrome"),
+    "microsoft edge": ("msedge.exe", r"Microsoft\Edge\User Data", "edge"),
+    "brave": ("brave.exe", r"BraveSoftware\Brave-Browser\User Data", "brave"),
+}
 _LINK = re.compile(r"^(https?://|mailto:)", re.I)
 _apps: dict[str, str] = {}
 _loaded = threading.Event()
@@ -90,8 +96,142 @@ def folder(name):
     return None
 
 
-def open_name(name):
-    """Open `name`. Returns what was opened; raises ValueError with a line the planner can act on."""
+def profiles(folder):
+    """The browser's profiles, {folder name: its names}, from the browser's own Local State file."""
+    try:
+        state = json.loads((Path(os.environ.get("LOCALAPPDATA", "")) / folder / "Local State").read_text("utf-8"))
+        cache = state["profile"]["info_cache"]
+        return {
+            d: {str(n).strip() for n in (i.get("name"), i.get("gaia_given_name"), i.get("gaia_name")) if n}
+            for d, i in cache.items()
+        }
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return {}
+
+
+def wanted_profile(app, instructions, known=None):
+    """(folder, name) of the one profile the user's instructions name for this browser, or None.
+    Only sentences about the browser or about profiles count, and a name that fits several
+    profiles ("Work", three times) picks none: Skydeck must not guess whose account to open."""
+    _, folder, word = BROWSERS[app]
+    about = [s for s in re.split(r"[.\n;!?]+", instructions or "") if re.search(rf"\b(profile|{word})\b", s, re.I)]
+    if not about:
+        return None
+    hits = {}
+    for directory, names in (profiles(folder) if known is None else known).items():
+        for name in names:
+            if any(re.search(rf"(?<!\w){re.escape(name)}(?!\w)", s, re.I) for s in about):
+                hits[directory] = name
+    return next(iter(hits.items())) if len(hits) == 1 else None
+
+
+def program(exe):
+    """Where Windows says `exe` is installed (App Paths), or None."""
+    import winreg
+
+    for root in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
+        try:
+            with winreg.OpenKey(root, rf"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\{exe}") as key:
+                path = winreg.QueryValue(key, None).strip('"')
+            if path.lower().endswith(exe) and Path(path).is_file():
+                return path
+        except OSError:
+            continue
+    return None
+
+
+def browser_windows(exe):
+    """The browser's visible windows, front to back."""
+    import win32api
+    import win32con
+    import win32gui
+    import win32process
+
+    found = []
+
+    def each(hwnd, _):
+        if win32gui.IsWindowVisible(hwnd) and win32gui.GetWindowText(hwnd):
+            try:
+                pid = win32process.GetWindowThreadProcessId(hwnd)[1]
+                handle = win32api.OpenProcess(win32con.PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+                try:
+                    path = win32process.GetModuleFileNameEx(handle, 0)
+                finally:
+                    win32api.CloseHandle(handle)
+                if Path(path).name.lower() == exe:
+                    found.append(hwnd)
+            except Exception:  # a window of a process we may not ask about
+                pass
+        return True
+
+    win32gui.EnumWindows(each, None)
+    return found
+
+
+def shows_profile(hwnd, name):
+    """True when the browser window's toolbar has the profile button named `name`. App-mode
+    windows (installed web apps) have no toolbar, so they are never taken for a browser window."""
+    import comtypes
+    import comtypes.client
+
+    try:
+        comtypes.CoInitialize()
+    except OSError:
+        pass
+    from comtypes.gen import UIAutomationClient as U
+
+    uia = comtypes.client.CreateObject(U.CUIAutomation, interface=U.IUIAutomation)
+    buttons = uia.ElementFromHandle(hwnd).FindAll(
+        U.TreeScope_Descendants, uia.CreatePropertyCondition(U.UIA_ControlTypePropertyId, U.UIA_ButtonControlTypeId)
+    )
+    want = name.lower()
+    return any((buttons.GetElement(i).CurrentName or "").strip().lower() == want for i in range(buttons.Length))
+
+
+REUSED = "the window already open"
+
+
+def bring_forward(hwnd):
+    """Put a window in front. Windows may refuse a background app; restoring the window
+    from minimized is allowed, so that is the second try."""
+    import time
+
+    import win32con
+    import win32gui
+
+    from freefall.act.focus import WinFrontApp
+
+    if WinFrontApp()._raise(hwnd):
+        return True
+    win32gui.ShowWindow(hwnd, win32con.SW_MINIMIZE)
+    win32gui.ShowWindow(hwnd, win32con.SW_RESTORE)
+    time.sleep(0.25)
+    return win32gui.GetForegroundWindow() == hwnd
+
+
+def open_browser(app, instructions):
+    """Open the browser in the profile the user's instructions name: its window if one is
+    open, else a new one, never the profile picker. None when no single profile is named."""
+    exe = BROWSERS[app][0]
+    wanted = wanted_profile(app, instructions)
+    path = program(exe)
+    if not wanted or not path:
+        return None
+    directory, name = wanted
+    try:
+        for hwnd in browser_windows(exe):
+            if shows_profile(hwnd, name) and bring_forward(hwnd):
+                return f"{app.title()} ({name}, {REUSED})"
+    except Exception:  # no UI Automation, or the window closed meanwhile: open a new one
+        pass
+    # The folder name comes from the browser's own profile list, never from a planner line.
+    subprocess.Popen([path, f"--profile-directory={directory}"], creationflags=subprocess.CREATE_NO_WINDOW)
+    return f"{app.title()} ({name})"
+
+
+def open_name(name, instructions=""):
+    """Open `name`. Returns what was opened; raises ValueError with a line the planner can act on.
+    `instructions`: the user's standing instructions, read for which browser profile to use."""
     text = name.strip()
     link = text if _LINK.match(text) else instant_link(text)
     if link:
@@ -106,5 +246,7 @@ def open_name(name):
     hit = find_app(text)
     if not hit:
         raise ValueError(f'no app named "{text}" in Start; press win, type its name and press return instead')
+    if hit[0] in BROWSERS and (opened := open_browser(hit[0], instructions)):
+        return opened
     subprocess.Popen(["explorer.exe", "shell:AppsFolder\\" + hit[1]], creationflags=subprocess.CREATE_NO_WINDOW)
     return hit[0].title()

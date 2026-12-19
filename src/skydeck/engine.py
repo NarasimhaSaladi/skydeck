@@ -369,6 +369,7 @@ class DesktopExecutor(Executor):
         self.speed = speed
         self.front = front
         self.elements = elements  # uia.UiaStore: the table the planner saw, and its live controls
+        self.instructions = ""  # the user's standing instructions (which browser profile to open)
 
     async def glide(self, x, y):
         sx, sy = cursor_position()
@@ -385,12 +386,13 @@ class DesktopExecutor(Executor):
         res = ExecResult(cmd)
         before = self.front.front_pid() if self.front else None
         try:
-            name = await asyncio.to_thread(launcher.open_name, cmd.args["text"])
+            name = await asyncio.to_thread(launcher.open_name, cmd.args["text"], self.instructions)
         except (ValueError, OSError) as exc:
             res.error = str(exc)
             return res
         # The window takes a moment; the next turn must see it, not the old screen.
-        for _ in range(40):
+        # A window that was already open is in front by now: nothing to wait for.
+        for _ in range(0 if launcher.REUSED in str(name) else 40):
             if self.killswitch.stopped or (self.front and self.front.front_pid() not in (None, before)):
                 break
             await asyncio.sleep(0.1)
@@ -540,6 +542,7 @@ async def run(
                 make_input_backend(live), clock, stop, live=live, mark=mark, report=report, stage=stage,
                 speed=speed, front=front, elements=elements,
             )  # fmt: skip
+            executor.instructions = settings.instructions
             tasks = TaskStore()
             stack.callback(tasks.close)
             # "open chrome", "scroll down", "press ctrl+s": no planner call. The lines still pass the
@@ -601,6 +604,12 @@ async def run(
             brain.task_from_partial = partial
             if region := regional_hint():
                 brain.hints.append(region)
+            if settings.instructions and not script:
+                # The user's own words from Settings: unlike what is on screen, these are instructions.
+                brain.hints.append(
+                    "Standing instructions from the user, written in Settings. Follow them in every task "
+                    "unless the task itself says otherwise:\n" + settings.instructions
+                )
             if earlier and not script:
                 hint = earlier_hint(list(earlier))
                 brain.hints.append(hint)

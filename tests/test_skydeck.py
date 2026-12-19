@@ -105,6 +105,14 @@ def test_instant_requests_skip_the_planner_but_not_the_gate(monkeypatch, screen)
 def test_open_resolves_start_apps_only():
     from skydeck import launcher
 
+    # Standing instructions name a browser profile; an ambiguous or unrelated name picks none.
+    known = {"Default": {"Narasimha"}, "Profile 1": {"chat"}, "Profile 9": {"Work", "vamsi"}, "Profile 10": {"Work"}}
+    want = launcher.wanted_profile
+    assert want("google chrome", "When you open Chrome, use only the narasimha profile.", known) == ("Default", "Narasimha")
+    assert want("google chrome", "Always open the Work profile", known) is None  # two profiles are called Work
+    assert want("google chrome", "Keep replies short when we chat. Never close my tabs.", known) is None
+    assert want("google chrome", "", known) is None
+
     apps = {"google chrome": "Chrome", "uninstall chrome helper": "X", "notepad": "N", "visual studio code": "VSC"}
     assert launcher.find_app("Chrome", apps) == ("google chrome", "Chrome")
     assert launcher.find_app("vscode", apps) == ("visual studio code", "VSC")

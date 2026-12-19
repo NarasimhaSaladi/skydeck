@@ -27,8 +27,10 @@ class Settings:
     mode: str = "Practice"
     backend: str = "Local"  # whose models plan, judge and point: "Local" (the Spark) or "Gemini"
     gemini_model: str = "gemini-helium"
+    instructions: str = ""  # the user's standing instructions, read by the planner and the launcher
 
     def clean(self):
+        self.instructions = str(self.instructions).strip()[:1500]
         self.backend = self.backend if self.backend in BACKENDS else "Local"
         self.gemini_model = str(self.gemini_model).strip()[:80] or "gemini-helium"
         self.max_turns = min(40, max(1, int(self.max_turns)))

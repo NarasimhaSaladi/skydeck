@@ -371,6 +371,7 @@ class Deck:
         choice("backend", BACKENDS, "Models", "Local: your Spark over Tailscale.  Gemini: Google's API")
         self.models_row = panel.winfo_children()[-1]
         self.build_gemini(row)
+        self.build_instructions(panel)
         number("max_turns", "Turns per task", 1, note="How many times the planner may look and act in Live")
         number("max_seconds", "Time limit", 30, " s")
         choice("pace", tuple(PACE), "Pace", "Careful waits longer for the screen to settle after each step")
@@ -412,6 +413,38 @@ class Deck:
         self.gem_note.set("Saved in Windows Credential Manager" if secret.read() else "Not set  \u00b7  paste it and press Save")
         self.gem_rows = (f, g)
         self.show_gemini()
+
+    def build_instructions(self, panel):
+        """The user's standing instructions: the planner reads them on every task, and the
+        launcher reads them for which browser profile "open chrome" means."""
+        px = self.px
+        box = tk.Frame(panel, bg=BG)
+        box.pack(fill="x", pady=px(3))
+        head = tk.Frame(box, bg=BG)
+        head.pack(fill="x")
+        left = tk.Frame(head, bg=BG)
+        left.pack(side="left")
+        tk.Label(left, text="Custom instructions", bg=BG, fg=INK, font=(FONT, 10), anchor="w").pack(anchor="w")
+        self.rules_note = tk.StringVar(value="Followed on every task, in your own words")
+        tk.Label(left, textvariable=self.rules_note, bg=BG, fg=INK3, font=(FONT, 8), anchor="w").pack(anchor="w")
+        self.chip(head, "Save", self.save_instructions, 56, 28, CANOPY, BG, BG, bold=True).pack(side="right")
+        self.rules = tk.Text(
+            box, height=3, wrap="word", bg=FIELD, fg=INK, insertbackground=INK, bd=0, font=(FONT, 10),
+            padx=px(8), pady=px(6), highlightthickness=1, highlightbackground=EDGE, highlightcolor=CANOPY,
+        )  # fmt: skip
+        self.rules.insert("1.0", self.settings.instructions)
+        self.rules.pack(fill="x", pady=(px(5), 0))
+
+    def save_instructions(self):
+        self.settings.instructions = self.rules.get("1.0", "end")
+        prefs.save(self.settings, self.file)
+        # Say what the launcher understood, so a profile name that fits none or several is noticed now.
+        understood = [
+            f"{launcher.BROWSERS[app][2].title()} opens the {hit[1]} profile"
+            for app in launcher.BROWSERS
+            if (hit := launcher.wanted_profile(app, self.settings.instructions))
+        ]
+        self.rules_note.set("Saved  \u00b7  " + ("; ".join(understood) if understood else "the planner reads this on every task"))
 
     def badge(self):
         """Show whose models run the next task: in the bar's header and on the pill."""
