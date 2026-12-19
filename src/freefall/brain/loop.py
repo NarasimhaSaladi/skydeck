@@ -2504,9 +2504,24 @@ class Brain:
                     if not self.cfg.dry_run and self._after_repeat(changes0, result):
                         break
                     if not self.cfg.dry_run and turn < self.cfg.max_turns:
+                        if getattr(self, "_done_rejected", False) and not self._turn_mutated:
+                            # Told once already, the planner looked again and repeated nothing:
+                            # it stands by done. Stop here and say it was not confirmed, instead
+                            # of pushing it to redo finished work (a page gone back five times).
+                            result.status, result.summary = "unverified", summary
+                            result.error = (
+                                f"the planner checked again and says it is done; the checker could not "
+                                f"see the result on screen (p={p:.2f})"
+                            )
+                            break
+                        self._done_rejected = True
                         self.print(f"not done yet: step_done p={p:.2f} < {self.cfg.done_threshold}, continuing")
                         self.feedback.append(
-                            f"Verifier thinks the task is not done yet (p={p:.2f}). Check the screen and continue."
+                            f"A checker could not confirm from the screenshot that the task is done (p={p:.2f}). "
+                            "Look at the screen yourself. If the result is already there, or it is something a "
+                            "screenshot cannot show (text copied, a page you went back from), write done again "
+                            "without acting. Never repeat a step that already ran unless the screen shows it "
+                            "did not take effect."
                         )
                         self._done_summary = None
                         continue

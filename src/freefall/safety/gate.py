@@ -1302,6 +1302,46 @@ CHAT_LIKE = re.compile(
 TERMINAL_LIKE = re.compile(r"(?i)\b(terminal|console|shell|bash|zsh|fish|powershell|pwsh|cmd|ssh|tty)\b")
 
 
+MULTILINE_REASON = "multiline text presses Return"
+# Windows programs whose document is plain text to write in: Return there is a new line.
+WINDOWS_DOCUMENT_PROGRAMS = frozenset({"notepad.exe", "wordpad.exe", "winword.exe", "notepad++.exe"})
+
+
+def program_of(pid: object) -> str:
+    """The program file name of a Windows process ("notepad.exe"), or "" when it cannot be read."""
+    import ctypes
+    from ctypes import wintypes
+
+    if not isinstance(pid, int) or pid <= 0:
+        return ""
+    try:
+        k = ctypes.WinDLL("kernel32", use_last_error=True)
+        k.OpenProcess.restype = wintypes.HANDLE
+        handle = k.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+        if not handle:
+            return ""
+        try:
+            size = wintypes.DWORD(1024)
+            buf = ctypes.create_unicode_buffer(size.value)
+            if not k.QueryFullProcessImageNameW(wintypes.HANDLE(handle), 0, buf, ctypes.byref(size)):
+                return ""
+            return buf.value.replace("/", "\\").rsplit("\\", 1)[-1].lower()
+        finally:
+            k.CloseHandle(wintypes.HANDLE(handle))
+    except Exception:
+        return ""
+
+
+def plain_editor_document(el: object) -> bool:
+    """The focused element is the document of a plain Windows text editor, and nothing
+    about it reads like a chat box or a terminal."""
+    if not isinstance(el, dict) or str(el.get("role") or "") not in MULTILINE_ROLES:
+        return False
+    if any(CHAT_LIKE.search(n) or TERMINAL_LIKE.search(n) for n in element_surroundings(el)):
+        return False
+    return program_of(el.get("pid")) in WINDOWS_DOCUMENT_PROGRAMS
+
+
 def element_surroundings(el: dict) -> list[str]:
     """Its names and what is around it: the nearest named ancestor, the
     dialog, layer or (client focus) context it sits in."""
@@ -1762,7 +1802,7 @@ class SafetyGate:
                 return v
             if has_line_break(text):
                 # Typing this presses Return mid-text in whatever app has focus.
-                return Verdict("confirm", "multiline text presses Return")
+                return Verdict("confirm", MULTILINE_REASON)
             mods = self.held_keys(held) & CHORD_MODIFIERS
             if mods:
                 # Under a held Cmd, Control or Option each typed character is
@@ -1841,6 +1881,16 @@ class SafetyGate:
         only a text input whose names are not risky and whose Return cannot
         send is allowed; anything else, or nothing read, still asks."""
         unknown = "the focused element is unknown"
+        if (
+            v.action == "confirm"
+            and v.reason == MULTILINE_REASON
+            and self.platform == "windows"
+            and not (self.held_keys() or self.mouse_held())
+            and plain_editor_document(el)
+            and not self.floor(cmd, "", [el])
+        ):
+            # Return in Notepad's or Word's document starts a new line; it cannot send anything.
+            return Verdict("allow", f"focus read: {element_describe(el)} in a text editor", v.risk, v.decision_ms, v.backend)
         if v.action != "confirm" or v.reason != unknown or v.risk is None or v.risk >= self.threshold:
             return v
         if not isinstance(el, dict) or str(el.get("role") or "") not in TEXT_INPUT_ROLES:
@@ -2030,7 +2080,15 @@ class SafetyGate:
         # only quit and close shortcuts ask; deny rules still hold.
         if v.action == "allow":
             again = self.rule_check(cmd)
-            if again is not None and again.action != "allow":
+            # The one rule a focus read may settle: a line break typed into a plain editor's
+            # document (with_focus). Every other rule still asks.
+            settled = (
+                again is not None
+                and again.reason == MULTILINE_REASON
+                and v.reason.endswith("in a text editor")
+                and not (self.held_keys() or self.mouse_held())
+            )
+            if again is not None and again.action != "allow" and not settled:
                 v = Verdict(again.action, again.reason, v.risk, v.decision_ms, v.backend)
         line = self.line_check(cmd)
         if line is not None and v.action != "deny" and (line.action == "deny" or v.action == "allow"):

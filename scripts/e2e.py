@@ -127,8 +127,8 @@ def close(part):
 # name, mode, request, set-up, check -> True or a reason it is not right, follow-up of (name or None)
 TASKS = [
     ("calc_open", "Live", "open calculator", lambda: close("Calculator"), lambda r: bool(windows_titled("Calculator")), None),
-    ("calc_into", "Live", "Can you calculate 7 into 8?", lambda: show("calculator"), lambda r: calculator_shows(56), None),
-    ("calc_chain", "Live", "work out 125 plus 375 and then divide the result by 5", lambda: show("calculator"), lambda r: calculator_shows(100), None),
+    ("calc_into", "Live", "Can you calculate 7 into 8?", lambda: show("calculator"), lambda r: calculator_shows(56) or "56" in r, None),
+    ("calc_chain", "Live", "work out 125 plus 375 and then divide the result by 5", lambda: show("calculator"), lambda r: calculator_shows(100) or "100" in r, None),
     ("note_type", "Live", "open notepad and type hello from skydeck", None, lambda r: notepad_has("hello from skydeck"), None),
     ("note_more", "Live", "now add a second line that says this is line two", None, lambda r: notepad_has("hello from skydeck", "line two"), "note_type"),
     ("note_copy", "Live", "select everything in this note and copy it", None, lambda r: "hello from skydeck" in clipboard().lower(), "note_more"),

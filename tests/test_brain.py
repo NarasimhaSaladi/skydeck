@@ -280,8 +280,14 @@ def test_done_with_low_step_done_keeps_going_in_live_mode():
     brain.cfg.dry_run = False
     result = asyncio.run(brain.run("t"))
     assert len(provider.calls) == 2
-    assert "not done yet" in provider.calls[1]["messages"][1].content
+    assert "could not confirm" in provider.calls[1]["messages"][1].content
     assert result.status == "unverified" and "no turns left" in result.error
+    # With turns to spare, a planner that looks again and repeats nothing is not pushed to
+    # redo finished work: the run ends there, reported as not confirmed.
+    brain, provider, backend, _ = make(scripts, decider=FakeDecider({"risk": 0, "step_done": 0.1}), max_turns=6)
+    brain.cfg.dry_run = False
+    result = asyncio.run(brain.run("t"))
+    assert len(provider.calls) == 2 and result.status == "unverified" and "checked again" in result.error
 
 
 def test_a_reply_without_any_action_is_done_without_step_done():
