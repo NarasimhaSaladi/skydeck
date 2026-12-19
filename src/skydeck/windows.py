@@ -37,6 +37,18 @@ def clip_children(widget):
     win32gui.SetWindowLong(hwnd, wc.GWL_STYLE, style | wc.WS_CLIPCHILDREN)
 
 
+def first_name():
+    """The user's first name as Windows knows it ("Narasimha"), or "" for an account without one."""
+    try:
+        size, name = wintypes.DWORD(256), ctypes.create_unicode_buffer(256)
+        if ctypes.windll.secur32.GetUserNameExW(3, name, ctypes.byref(size)):  # NameDisplay
+            first = name.value.split()[0]
+            return first.title() if first.isupper() else first
+    except (OSError, IndexError, AttributeError):
+        pass
+    return ""
+
+
 OWN = set()  # Skydeck's own clickable windows (bar, pill, confirmation), by top-level HWND
 
 

@@ -27,7 +27,7 @@ def hexc(h: int, a: float = 1.0) -> tuple[int, int, int, int]:
     return (h >> 16) & 255, (h >> 8) & 255, h & 255, round(255 * a)
 
 
-CANOPY, CANOPY_HI, CANOPY_DEEP = 0xFF6233, 0xFF8F61, 0xE34A1C
+CANOPY, CANOPY_HI, CANOPY_DEEP = 0x6C9BFF, 0xA8C7FA, 0x7B5CF5  # blue into violet, like the app's mark
 SKY, HOLD, HOLD_DEEP = 0x5E9BFF, 0xF2A600, 0xD48A00
 CUTAWAY, LANDED = 0xE3365A, 0x1FA971
 INK, INK2, INK3 = 0x15171C, 0x5A606C, 0x8C919C

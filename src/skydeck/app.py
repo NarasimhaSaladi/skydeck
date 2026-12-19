@@ -9,7 +9,7 @@ import time
 import tkinter as tk
 from tkinter import messagebox
 
-from PIL import Image, ImageDraw, ImageGrab, ImageTk
+from PIL import Image, ImageDraw, ImageGrab, ImageOps, ImageTk
 
 from freefall._win32 import ensure_dpi_aware
 from freefall.providers._http import aclose_all
@@ -22,12 +22,17 @@ from . import settings as prefs
 from .journal import Journal
 from .settings import BACKENDS, PACE, POINTER, THINKING
 
-BG, CARD, FIELD, EDGE, RAISED = "#17181d", "#1d1f26", "#111318", "#2a2d36", "#2c2f39"
-INK, INK2, INK3 = "#f3f4f7", "#a4a9b5", "#6d7380"
-CANOPY, HOLD, CUTAWAY, LANDED = "#ff7246", "#ffbb2e", "#ff5577", "#38c98b"
-FONT = "Segoe UI"
+# Night sky: near-black with a deep blue glow behind the composer, pills for everything
+# that can be pressed, and a soft blue accent.
+BG, CARD, FIELD, EDGE, RAISED = "#0c0e14", "#1a1c23", "#1c1e25", "#2b2f3a", "#32363f"
+GLOW = "#20379a"
+INK, INK2, INK3 = "#e9ebf0", "#b3b8c4", "#7a808d"
+CANOPY, HOLD, CUTAWAY, LANDED = "#a8c7fa", "#f6c768", "#f28b82", "#81c995"
+FONT, DISPLAY = "Segoe UI", "Segoe UI Light"
 WIDTH = 560
 PAD = 18
+STAGE_H = 262  # the part with the glow: header, greeting, composer, modes, hint, footer
+RUN = (72, 36)  # the Run button
 HINTS = {
     "Practice": "Shows the first step on screen. Nothing is clicked or typed.",
     "Guide": "Explains and points. You stay in control.",
@@ -97,14 +102,46 @@ class Runner:
         self.loop.call_soon_threadsafe(self.loop.stop)
 
 
+def greeting():
+    hour = time.localtime().tm_hour
+    part = "Good morning" if 5 <= hour < 12 else "Good afternoon" if 12 <= hour < 17 else "Good evening"
+    name = windows.first_name()
+    return f"{part}, {name}" if name else part
+
+
+class Tabs:
+    """The mode chips, drawn on the glow: the chosen one is a filled pill, the others plain words."""
+
+    def __init__(self, deck, canvas, options, pick, cx, y, cell=86, height=32):
+        self.deck, self.canvas, self.size = deck, canvas, (cell - 8, height)
+        self.items = {}
+        left = cx - cell * len(options) / 2
+        for i, name in enumerate(options):
+            x, tag = deck.px(left + cell * (i + 0.5)), f"tab-{name}"
+            pill = canvas.create_image(x, deck.px(y), tags=tag)
+            label = canvas.create_text(x, deck.px(y), text=name, tags=tag)
+            deck.clickable(tag, lambda n=name: pick(n))
+            self.items[name] = (pill, label)
+
+    def show(self, value, accent=None):
+        w, h = self.size
+        for name, (pill, label) in self.items.items():
+            on = name == value
+            # An unchosen chip keeps a see-through pill, so the whole chip takes the click.
+            self.canvas.itemconfig(pill, image=self.deck.shape(w, h, h // 2, (accent or RAISED) if on else (0, 0, 0, 0)))
+            self.canvas.itemconfig(
+                label, fill=(BG if accent else INK) if on else INK2, font=(FONT, 10, "bold" if on else "normal")
+            )
+
+
 class Segment:
-    """A rounded segmented control."""
+    """A pill-shaped segmented control."""
 
     def __init__(self, deck, parent, options, pick, width, height=32, bg=BG):
         self.deck, self.pick = deck, pick
         cell = (width - 6) / len(options)
         self.size = (round(cell), height - 6)
-        self.box = tk.Label(parent, image=deck.shape(width, height, 9, FIELD), bd=0, bg=bg)
+        self.box = tk.Label(parent, image=deck.shape(width, height, height // 2, FIELD), bd=0, bg=bg)
         windows.clip_children(self.box)
         self.cells = {}
         for i, name in enumerate(options):
@@ -117,7 +154,7 @@ class Segment:
         for name, c in self.cells.items():
             on = name == value
             c.config(
-                image=self.deck.shape(*self.size, 7, accent or RAISED) if on else "",
+                image=self.deck.shape(*self.size, self.size[1] // 2, accent or RAISED) if on else "",
                 fg=(BG if accent else INK) if on else INK2,
                 font=(FONT, 10, "bold" if on else "normal"),
             )
@@ -196,8 +233,12 @@ class Deck:
             d = ImageDraw.Draw(im)
             u = n / 28
             if name == "drop":
-                d.polygon([(x * u, y * u) for x, y in R.drop_points(0, 0, 1.15)], fill=color)
-                d.ellipse((11 * u, 11 * u, 16 * u, 16 * u), fill=(255, 255, 255, 110))
+                # The mark: blue running into violet, top to bottom.
+                d.polygon([(x * u, y * u) for x, y in R.drop_points(0, 0, 1.15)], fill="white")
+                tint = ImageOps.colorize(Image.linear_gradient("L").resize((n, n)), "#7fb0ff", "#b78cff")
+                tint.putalpha(im.getchannel("A"))
+                im, d = tint, ImageDraw.Draw(tint)
+                d.ellipse((11 * u, 11 * u, 16 * u, 16 * u), fill=(255, 255, 255, 150))
             elif name == "mic":
                 d.ellipse((1.5 * u, 1.5 * u, 26.5 * u, 26.5 * u), outline=color, width=round(1.6 * u))
                 d.rounded_rectangle((11 * u, 6.5 * u, 17 * u, 16 * u), 3 * u, fill=color)
@@ -207,14 +248,32 @@ class Deck:
                 for a in range(0, 360, 45):
                     d.pieslice((3 * u, 3 * u, 25 * u, 25 * u), a - 11, a + 11, fill=color)
                 d.ellipse((6.5 * u, 6.5 * u, 21.5 * u, 21.5 * u), fill=color)
-                d.ellipse((10.5 * u, 10.5 * u, 17.5 * u, 17.5 * u), fill=BG)
+                d.ellipse((10.5 * u, 10.5 * u, 17.5 * u, 17.5 * u), fill=(0, 0, 0, 0))
             self.art[key] = ImageTk.PhotoImage(im.resize((self.px(size), self.px(size)), Image.LANCZOS))
         return self.art[key]
+
+    def glow(self, w, h):
+        """The backdrop: a deep blue glow that fades into the window colour at every edge."""
+        key = ("glow", w, h)
+        if key not in self.art:
+            size = (self.px(w), self.px(h))
+            mask = ImageOps.invert(Image.radial_gradient("L")).resize(size, Image.BICUBIC)
+            mask = mask.point(lambda v: round(255 * (v / 255) ** 1.2))
+            art = Image.composite(Image.new("RGB", size, GLOW), Image.new("RGB", size, BG), mask)
+            self.art[key] = ImageTk.PhotoImage(art)
+        return self.art[key]
+
+    def clickable(self, tag, action):
+        """Make the canvas items with this tag act like a button."""
+        c = self.stage
+        c.tag_bind(tag, "<Button-1>", lambda _: action())
+        c.tag_bind(tag, "<Enter>", lambda _: c.config(cursor="hand2"))
+        c.tag_bind(tag, "<Leave>", lambda _: c.config(cursor=""))
 
     def chip(self, parent, text, action, w, h=30, fill=CARD, fg=INK2, bg=BG, bold=False, outline=None):
         c = tk.Label(
             parent,
-            image=self.shape(w, h, min(9, h // 2), fill, outline),
+            image=self.shape(w, h, h // 2, fill, outline),
             text=text,
             compound="center",
             fg=fg,
@@ -232,37 +291,50 @@ class Deck:
         root, px = self.root, self.px
         inner = WIDTH - 2 * PAD
 
-        head = tk.Frame(root, bg=BG)
-        head.pack(fill="x", padx=px(PAD), pady=(px(14), px(8)))
-        logo = tk.Label(head, image=self.icon("drop"), bg=BG, bd=0)
-        logo.pack(side="left")
-        title = tk.Label(head, text=" Skydeck", font=(FONT, 14, "bold"), bg=BG, fg=INK)
-        title.pack(side="left")
-        gear = tk.Label(head, image=self.icon("gear", INK2, 20), bg=BG, bd=0, cursor="hand2")
-        gear.pack(side="right")
-        gear.bind("<Button-1>", lambda _: self.toggle_settings())
-        self.snipper = self.chip(head, "Snip", self.capture, 52, 26)
-        self.snipper.pack(side="right", padx=px(10))
-        # Whose models are in use, always in view. A click opens the settings that change it.
-        self.where = self.chip(head, "Local", self.toggle_settings, 66, 26, CARD, INK2, BG, outline=EDGE)
-        self.where.pack(side="right", padx=(px(10), 0))
-        self.badge()
-        tk.Label(head, textvariable=self.status, bg=BG, fg=INK2, font=(FONT, 10)).pack(side="right")
-        self.dot = tk.Canvas(head, width=px(10), height=px(10), bg=BG, highlightthickness=0)
-        self.dot.pack(side="right", padx=px(6))
-        self.lamp = self.dot.create_oval(px(1), px(1), px(9), px(9), fill=LANDED, outline="")
-        for w in (head, logo, title):
-            w.bind("<ButtonPress-1>", self.grab)
-            w.bind("<B1-Motion>", self.drag)
+        # Everything above the timeline is drawn on one canvas, so it can sit on the glow.
+        W = WIDTH
+        self.stage = c = tk.Canvas(root, width=px(W), height=px(STAGE_H), bg=BG, highlightthickness=0, bd=0)
+        c.pack()
+        windows.clip_children(c)
+        c.create_image(0, 0, anchor="nw", image=self.glow(W, STAGE_H))
+        c.bind("<ButtonPress-1>", self.grab)
+        c.bind("<B1-Motion>", self.drag)
 
-        field = tk.Label(root, image=self.shape(inner, 52, 14, FIELD, EDGE), bd=0, bg=BG)
-        field.pack(padx=px(PAD))
-        windows.clip_children(field)
-        self.mic = tk.Label(field, image=self.icon("mic", CANOPY, 34), bg=FIELD, bd=0, cursor="hand2")
-        self.mic.place(x=px(9), y=px(9))
+        def words(x, y, text, color=INK2, size=10, anchor="w", weight="normal", family=FONT, tags=()):
+            return c.create_text(px(x), px(y), text=text, fill=color, anchor=anchor, font=(family, size, weight), tags=tags)
+
+        def pill(x, y, w, h, text, action, fill=CARD, fg=INK2, outline=None):
+            """A pill button centred at (x, y). Returns its label, so the words can change."""
+            tag = f"pill-{text}"
+            c.create_image(px(x), px(y), image=self.shape(w, h, h // 2, fill, outline), tags=tag)
+            label = words(x, y, text, fg, anchor="center", tags=tag)
+            self.clickable(tag, action)
+            return label
+
+        # Header: the mark and name, then status, whose models, Snip and Settings.
+        top, right = 30, W - PAD
+        c.create_image(px(PAD + 13), px(top), image=self.icon("drop"))
+        words(PAD + 32, top, "Skydeck", INK, 13, weight="bold")
+        c.create_image(px(right - 10), px(top), image=self.icon("gear", INK2, 20), tags="gear")
+        self.clickable("gear", self.toggle_settings)
+        pill(right - 58, top, 52, 26, "Snip", self.capture)
+        # Whose models are in use, always in view. A click opens the settings that change it.
+        self.where = pill(right - 127, top, 66, 26, "Local", self.toggle_settings, outline=EDGE)
+        self.badge()
+        self.status_item = words(right - 172, top, "Ready", anchor="e")
+        self.dot, self.lamp = c, c.create_oval(0, 0, 0, 0, fill=LANDED, outline="")
+        self.lit("Ready")
+
+        words(W / 2, 76, greeting(), INK, 19, "center", family=DISPLAY)
+
+        # The composer: one pill holding the microphone, the request and Run.
+        fy = 104
+        c.create_image(px(PAD), px(fy), anchor="nw", image=self.shape(inner, 56, 28, FIELD))
+        self.mic = tk.Label(c, image=self.icon("mic", CANOPY, 34), bg=FIELD, bd=0, cursor="hand2")
+        c.create_window(px(PAD + 12), px(fy + 11), anchor="nw", window=self.mic)
         self.mic.bind("<Button-1>", lambda _: self.speak())
         self.entry = tk.Entry(
-            field,
+            c,
             textvariable=self.text,
             bg=FIELD,
             fg=INK,
@@ -274,20 +346,25 @@ class Deck:
             disabledbackground=FIELD,
             disabledforeground=INK2,
         )
-        self.entry.place(x=px(54), y=px(11), width=px(inner - 54 - 86), height=px(30))
+        c.create_window(px(PAD + 58), px(fy + 13), anchor="nw", window=self.entry, width=px(inner - 58 - 92), height=px(30))
         self.entry.bind("<Return>", lambda _: self.submit())
-        self.ghost = tk.Label(field, text="Ask Skydeck to do something", bg=FIELD, fg=INK3, font=(FONT, 13), anchor="w")
+        self.ghost = tk.Label(c, text="Ask Skydeck to do something", bg=FIELD, fg=INK3, font=(FONT, 13), anchor="w")
         self.ghost.bind("<Button-1>", lambda _: self.entry.focus_set())
+        self.ghost_item = c.create_window(px(PAD + 60), px(fy + 13), anchor="nw", window=self.ghost, height=px(30))
         self.text.trace_add("write", lambda *_: self.placeholder())
-        self.go = self.chip(field, "Run", self.submit, 66, 32, CANOPY, BG, FIELD, bold=True)
-        self.go.place(x=px(inner - 66 - 10), y=px(10))
+        self.go = self.chip(c, "Run", self.submit, *RUN, CANOPY, BG, FIELD, bold=True)
+        c.create_window(px(PAD + inner - RUN[0] - 10), px(fy + 10), anchor="nw", window=self.go)
         self.placeholder()
 
-        self.modes = Segment(self, root, engine.MODES, self.select, inner, 36)
-        self.modes.box.pack(padx=px(PAD), pady=(px(10), px(6)))
-        tk.Label(root, textvariable=self.hint, bg=BG, fg=INK2, font=(FONT, 10), anchor="w").pack(
-            fill="x", padx=px(PAD + 2)
-        )
+        self.modes = Tabs(self, c, engine.MODES, self.select, W / 2, 190)
+        hint = words(W / 2, 222, "", anchor="center")
+        self.help = tk.StringVar(value="Ctrl + Shift + Space shows or stops")
+        tip = words(PAD + 2, 246, self.help.get(), INK3, 9)
+        self.hint.trace_add("write", lambda *_: c.itemconfig(hint, text=self.hint.get()))
+        self.help.trace_add("write", lambda *_: c.itemconfig(tip, text=self.help.get()))
+        for x, label, action in ((right - 16, "Quit", self.close), (right - 62, "Hide", self.hide)):
+            words(x, 246, label, INK3, 9, "center", tags=f"link-{label}")
+            self.clickable(f"link-{label}", action)
 
         self.rule = tk.Frame(root, bg=EDGE, height=1)
         self.feed = tk.Text(
@@ -311,7 +388,7 @@ class Deck:
         )
         self.feed.tag_configure("title", foreground=INK, font=(FONT, 11, "bold"))
         self.feed.tag_configure("meta", foreground=INK3, font=("Consolas", 9))
-        self.feed.tag_configure("ok", foreground=CANOPY)
+        self.feed.tag_configure("ok", foreground=LANDED)
         self.feed.tag_configure("bad", foreground=CUTAWAY)
         self.feed.tag_configure("dim", foreground=INK2)
         self.feed.tag_configure("gap", font=(FONT, 4))
@@ -325,12 +402,8 @@ class Deck:
         self.sheet_in.bind("<Configure>", lambda _: self.fit_settings())
         root.bind_all("<MouseWheel>", self.wheel_settings)
 
-        self.foot = tk.Frame(root, bg=BG)
-        self.foot.pack(fill="x", padx=px(PAD), pady=(px(10), px(12)))
-        self.help = tk.StringVar(value="Ctrl + Shift + Space shows or stops")
-        tk.Label(self.foot, textvariable=self.help, fg=INK3, bg=BG, font=(FONT, 9)).pack(side="left")
-        self.chip(self.foot, "Quit", self.close, 46, 24, BG, INK3).pack(side="right")
-        self.chip(self.foot, "Hide", self.hide, 46, 24, BG, INK3).pack(side="right")
+        self.foot = tk.Frame(root, bg=BG, height=px(8))  # the timeline and settings open above this
+        self.foot.pack(fill="x")
         root.bind("<Escape>", lambda _: self.hide())
 
     def build_settings(self, panel):
@@ -449,7 +522,7 @@ class Deck:
     def badge(self):
         """Show whose models run the next task: in the bar's header and on the pill."""
         gem = engine.hosted(self.settings)
-        self.where.config(text="Gemini" if gem else "Local", fg=HOLD if gem else INK2)
+        self.stage.itemconfig(self.where, text="Gemini" if gem else "Local", fill=HOLD if gem else INK2)
         if self.pill:
             self.pill.refresh()
 
@@ -521,10 +594,7 @@ class Deck:
                 self.help.set("Models changed  \u00b7  press the microphone to listen again")
 
     def placeholder(self):
-        if self.text.get():
-            self.ghost.place_forget()
-        else:
-            self.ghost.place(x=self.px(56), y=self.px(11), height=self.px(30))
+        self.stage.itemconfigure(self.ghost_item, state="hidden" if self.text.get() else "normal")
 
     def grab(self, event):
         self.anchor = (event.x_root - self.root.winfo_x(), event.y_root - self.root.winfo_y())
@@ -561,7 +631,12 @@ class Deck:
 
     def lit(self, text, color=None):
         self.status.set(text)
-        self.dot.itemconfig(self.lamp, fill=color or (LANDED if text == "Ready" else CANOPY))
+        c, r = self.stage, self.px(4)
+        c.itemconfig(self.status_item, text=text if len(text) <= 38 else text[:37] + "\u2026")
+        left, top, _, bottom = c.bbox(self.status_item)
+        mid, x = (top + bottom) / 2, left - self.px(8)
+        c.coords(self.lamp, x - 2 * r, mid - r, x, mid + r)  # the lamp sits just before the words
+        c.itemconfig(self.lamp, fill=color or (LANDED if text == "Ready" else CANOPY))
 
     # --- modes and visibility ----------------------------------------------------
 
@@ -571,7 +646,7 @@ class Deck:
         self.mode = mode
         self.hint.set(HINTS[mode])
         self.modes.show(mode, CUTAWAY if mode == "Live" else None)
-        self.go.config(image=self.shape(66, 32, 9, CUTAWAY if mode == "Live" else CANOPY))
+        self.go.config(image=self.shape(*RUN, RUN[1] // 2, CUTAWAY if mode == "Live" else CANOPY))
         if mode != "Live" and mode != self.settings.mode:
             self.settings.mode = mode
             prefs.save(self.settings, self.file)
