@@ -11,7 +11,7 @@ Turn the microphone on and say what you want, or type it. You decide how much co
 ![Speech stays on your PC](https://img.shields.io/badge/Speech-stays_on_your_PC-b78cff?style=flat-square&labelColor=0c0e14)
 ![MIT License](https://img.shields.io/badge/License-MIT-81c995?style=flat-square&labelColor=0c0e14)
 
-<img src="docs/skydeck.png" width="640" alt="Skydeck's command bar on a deep blue glow: a greeting, a pill-shaped input with a microphone and a Run button, four mode chips with Practice chosen, and a timeline of two finished Live tasks with the time each step took">
+<img src="docs/live.png" width="640" alt="Skydeck's command bar on a deep blue glow, in Live mode: a greeting, a pill-shaped input holding the request open notepad and type hello from skydeck, a red Run button, four mode chips with Live chosen in red, and the hint Uses your real mouse and keyboard. Press Esc twice to stop">
 
 [A quick look](#a-quick-look) · [Modes](#one-task-four-levels-of-control) · [Talk to it](#talk-to-it) · [How it works](#how-it-works) · [Engineering decisions](#engineering-decisions) · [Quick start](#quick-start) · [Tests](#tests)
 
@@ -25,20 +25,14 @@ Turn the microphone on and say what you want, or type it. You decide how much co
 <img src="docs/pill.png" alt="A small floating pill showing Live, the current step Type text, a Stop button, a red microphone, and the words being heard: and then open the images tab">
 
 **Hands-free.** Turn the microphone on once. A small pill stays on screen with what Skydeck hears, the step it is on and **Stop**. The big bar stays out of the way.
-</td>
-<td width="50%" valign="top">
+
 <img src="docs/confirm.png" alt="A confirmation pill with a 30 second countdown: Press delete. Say yes or no, or click. Cancel and Allow buttons">
 
 **It asks first.** A risky step waits for you. Say “yes” or “no”, or click. No answer before the countdown ends means no.
-</td>
-</tr>
-<tr>
-<td valign="top">
-<img src="docs/live.png" alt="The command bar in Live mode: the Live chip and the Run button are soft red, and the hint reads Uses your real mouse and keyboard. Press Esc twice to stop">
 
-**Live is always marked.** The chip and **Run** turn red, and Live is never the mode Skydeck starts in.
+**Live is always marked.** The chip and **Run** turn red, as in the picture above, and Live is never the mode Skydeck starts in.
 </td>
-<td valign="top">
+<td width="50%" valign="top">
 <img src="docs/settings.png" alt="The settings panel: Models set to Gemini with a key field and model name, a Custom instructions box reading In Chrome, always use the Narasimha profile, then turns per task, time limit, pace, pointer speed and instant commands">
 
 **Yours to tune.** Pick whose models run, write standing instructions in your own words, and set the pace, limits and confirmations.
