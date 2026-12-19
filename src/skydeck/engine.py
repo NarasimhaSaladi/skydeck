@@ -40,7 +40,7 @@ from freefall.safety import SafetyGate
 from freefall.tasks import TaskStore
 from freefall.ui.overlay import Flight
 
-from . import launcher, uia
+from . import launcher, uia, windows
 from .judge import Judge
 from .settings import PACE, POINTER, THINKING, Settings
 
@@ -70,12 +70,13 @@ OUTCOMES = {
 }
 _warmed: dict[str, float] = {}
 # "can u", "pls", "could u": spoken and typed habits instant.py's English grammar does not know.
-_CASUAL = re.compile(r"^(?:(?:hey|ok|okay|pls|plz|please)[,\s]+)*(?:(?:can|could|will|would)\s+(?:u|you)\s+)?(?:pls\s+|plz\s+)?", re.I)
+_CASUAL = re.compile(r"^(?:(?:hey|ok|okay|pls|plz|please)[,\s]+)*(?:(?:can|could|will|would)\s+(?:u|you)\s+)?(?:(?:pls|plz|please)\s+)?", re.I)
 
 
 def instant_intent(text, app=None):
     """The instant command `text` asks for ("open chrome", "scroll down"), or None for the planner."""
-    plain = re.sub(r"\s+(?:pls|plz)[.!]*$", "", _CASUAL.sub("", text.strip()), flags=re.I)
+    # Speech arrives as a sentence: "Can you open calculator?" is the command "open calculator".
+    plain = re.sub(r"(?:\s+(?:pls|plz|please))?[.!?\s]*$", "", _CASUAL.sub("", text.strip()), flags=re.I)
     return instant.match(plain, platform="windows", app=app, now=time.monotonic())
 
 
@@ -132,6 +133,29 @@ class LocalSTT:
 
 
 MIC_SILENT_S = 5.0  # a microphone that sends nothing this long has failed
+CARRY_S = 6.0  # a sentence cut off by a pause waits this long for its rest
+
+# How people of a region say things a model reads the textbook way. Keyed by the Windows
+# region of the user's locale ("en-IN" -> "IN").
+REGIONAL = {
+    "IN": (
+        "The user speaks Indian English. In arithmetic, 'A into B' means A multiplied by B (never "
+        "division), and 'A by B' means A divided by B."
+    ),
+}
+
+
+def regional_hint():
+    """A planner hint for the user's Windows region, or None."""
+    try:
+        import ctypes
+
+        name = ctypes.create_unicode_buffer(85)
+        ctypes.windll.kernel32.GetUserDefaultLocaleName(name, 85)
+        return REGIONAL.get(name.value.rpartition("-")[2].upper())
+    except Exception:
+        return None
+
 
 EARLIER_KEPT = 6  # earlier requests a follow-up sees ("that", "it", "again"), like Freefall
 EARLIER_TTL_S = 30 * 60
@@ -179,6 +203,46 @@ async def changes_task(running, said, decider=None):
         return answers[0].probability
     except Exception:
         return None
+
+
+APPROVES = Question(
+    name="user_approves",
+    kind="predicate",
+    instructions=(
+        "The assistant asked the user for permission to do one step and is waiting for the answer. Is what "
+        "the user said a clear yes: permission to go ahead with that step (in any wording or language)?"
+    ),
+)
+REFUSES = Question(
+    name="user_refuses",
+    kind="predicate",
+    instructions=(
+        "The assistant asked the user for permission to do one step and is waiting for the answer. Is what "
+        "the user said a clear no: they do not want that step done (in any wording or language)?"
+    ),
+)
+
+
+async def spoken_answer(step, said, decider=None):
+    """What the user said while a risky step waits for permission: True (go ahead), False
+    (do not) or None (not an answer, or nobody could judge it). Yes needs more certainty
+    than no: talk that only starts with "yes" must not approve a step."""
+    decider = decider or Judge(SPARK, PLANNER)
+    try:
+        async with asyncio.timeout(5.0):
+            answers = await decider.decide(
+                [APPROVES, REFUSES], text=f"The assistant asked: Allow this step? {step!r}\nThe user said: {said!r}"
+            )
+        yes, no = answers[0].probability, answers[1].probability
+    except Exception:
+        return None
+    if yes is None or no is None:
+        return None
+    if yes >= 0.9 and no < 0.5:
+        return True
+    if no >= 0.7 and yes < 0.5:
+        return False
+    return None
 
 
 def steer(brain, said):
@@ -231,7 +295,7 @@ async def listen(stop, *, ask, refine, halt, event=None, level=None, chunks=None
         early = False
 
     pipe = VoicePipeline(
-        stt, decider, partial_every_s=PARTIAL_EVERY_S, calibrate_ms=300,
+        stt, decider, partial_every_s=PARTIAL_EVERY_S, calibrate_ms=300, carry_s=CARRY_S,
         on_intent=intent, on_final=final, on_event=event,
     )  # fmt: skip
 
@@ -501,6 +565,8 @@ async def run(
             brain.note_task_id = tasks.add(text, activate=True).id
             # Started from a partial transcript: the final words replace the task (Brain.add_utterance).
             brain.task_from_partial = partial
+            if region := regional_hint():
+                brain.hints.append(region)
             if earlier and not script:
                 hint = earlier_hint(list(earlier))
                 brain.hints.append(hint)
@@ -511,6 +577,8 @@ async def run(
                 executor.user_event_count = lambda: brain.takeovers
 
                 def takeover(kind, keycode, at):
+                    if keycode is None and windows.pointer_on_own():
+                        return  # a click on Skydeck's pill or its Allow button is an answer, not a takeover
                     loop.call_soon_threadsafe(brain.interrupt, f"user {kind}", keycode, at)
 
                 monitor = UserInputMonitor(stop, on_user_input=takeover, on_kill=lambda: abort("Esc twice")).start()

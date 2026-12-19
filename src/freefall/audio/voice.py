@@ -36,10 +36,20 @@ INTENT_COMPLETE = dq.Question(
     ),
 )
 
+REQUEST_COMPLETE = dq.Question(
+    name="request_complete",
+    kind="predicate",
+    instructions=(
+        "This is the full transcript of what the speaker said before pausing. Is it a complete request "
+        "that an assistant could act on as it stands (it says what to do and, where one is needed, on "
+        "what), as opposed to a sentence cut off part-way that needs more words?"
+    ),
+)
+
 
 @dataclass
 class VoiceEvent:
-    kind: str  # partial | intent | final | ignored | stt_error
+    kind: str  # start | partial | intent | final | waiting | ignored | stt_error
     text: str
     t: float  # seconds since pipeline start
     probability: float | None = None
@@ -84,6 +94,12 @@ class VoicePipeline:
     min_words_for_intent: int = 4
     # Learn the room this long before speech can open (EnergyVAD.calibrate_ms).
     calibrate_ms: int = 0
+    # A pause can end an utterance mid-sentence ("Can you open ... calculator"). With carry_s > 0
+    # a final transcript that is addressed but not yet a complete request (request_complete below
+    # carry_below) starts nothing: it waits this long for the next utterance and joins it.
+    carry_s: float = 0.0
+    carry_below: float = 0.3
+    _carry: tuple[str, float] | None = field(default=None, init=False)
     events: list[VoiceEvent] = field(default_factory=list)
     # Reasons of the final transcriptions that failed (stt_failure_reason).
     stt_failures: list[str] = field(default_factory=list)
@@ -111,6 +127,26 @@ class VoicePipeline:
         except Exception:
             return None, (time.perf_counter() - t0) * 1000
 
+    def _joined(self, text: str) -> str:
+        """`text` after the cut-off sentence it continues, if one is waiting."""
+        if not self._carry or not text:
+            return text
+        return f"{self._carry[0].rstrip(' .?!,…')} {text}"
+
+    async def _whole(self, text: str) -> tuple[float | None, float | None, float]:
+        """(P(addressed), P(a complete request), ms) for a final transcript, in one call."""
+        t0 = time.perf_counter()
+        try:
+            # Whisper ends every clip with a full stop or question mark; judged with it,
+            # "Can you open?" reads as a finished sentence.
+            said = text.rstrip(" .?!…")
+            async with asyncio.timeout(5.0):
+                answers = await self.decider.decide([dq.addressed_to_agent(), REQUEST_COMPLETE], text=said)
+            by = {a.name: a.probability for a in answers}
+            return by.get("addressed_to_agent"), by.get("request_complete"), (time.perf_counter() - t0) * 1000
+        except Exception:
+            return None, None, (time.perf_counter() - t0) * 1000
+
     async def _emit(self, cb, text: str) -> None:
         if cb is None:
             return
@@ -132,7 +168,7 @@ class VoicePipeline:
             nonlocal pending_fired
             t0 = time.perf_counter()
             try:
-                text = clean_transcript(await self.stt.transcribe(pcm, rate))
+                text = self._joined(clean_transcript(await self.stt.transcribe(pcm, rate)))
             except Exception:
                 return
             if not accept_partials or not text:
@@ -180,6 +216,8 @@ class VoicePipeline:
                         accept_partials = True
                         last_partial = time.monotonic()
                         self._fired = False
+                        if self._carry and time.monotonic() - self._carry[1] > self.carry_s:
+                            self._carry = None  # the rest never came: the cut-off words lapse
                         self._record(VoiceEvent("start", "", time.monotonic() - start))
                     elif ev.kind == "speech":
                         last_partial = time.monotonic()
@@ -218,12 +256,27 @@ class VoicePipeline:
             self._record(VoiceEvent("ignored", "", time.monotonic() - start, None, stt_ms))
             return
         fired = self._fired
+        if is_stop(text):
+            self._carry = None  # "stop" is never a continuation
+        text = self._joined(text)
+        complete = None
         # A stop word ("stop", "cancel", "never mind") always counts: it must never be judged away.
-        p, dms = (1.0, 0.0) if fired or is_stop(text) else await self._addressed(text)
+        if fired or is_stop(text):
+            p, dms = 1.0, 0.0
+        elif self.carry_s > 0 and self.decider is not None:
+            p, complete, dms = await self._whole(text)
+        else:
+            p, dms = await self._addressed(text)
         # p is None only when a configured decider failed or gave no answer:
         # fail closed, so speech nobody judged as addressed never starts a task.
         if p is None:
             self.had_final_decision_failure = True
+        if p is not None and p >= 0.5 and complete is not None and complete < self.carry_below:
+            # Meant for the agent but cut off by a pause: wait for the rest instead of acting on half.
+            self._carry = (text, time.monotonic())
+            self._record(VoiceEvent("waiting", text, time.monotonic() - start, complete, stt_ms, dms))
+            return
+        self._carry = None
         kind = "final" if (p is not None and p >= 0.5) else "ignored"
         self._record(VoiceEvent(kind, text, time.monotonic() - start, p, stt_ms, dms))
         if kind == "final":

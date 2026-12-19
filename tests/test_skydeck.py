@@ -97,6 +97,9 @@ def test_instant_requests_skip_the_planner_but_not_the_gate(monkeypatch, screen)
     # A request with more than one step is a task for the planner.
     assert engine.instant_intent("open chrome and type hello") is None
     assert engine.instant_intent("could you open notepad").text == "notepad"
+    # Speech arrives as a question: it is still the same one-step command.
+    assert engine.instant_intent("Can you open calculator?").text == "calculator"
+    assert engine.instant_intent("Could you please scroll down?").kind == "scroll"
 
 
 def test_open_resolves_start_apps_only():
@@ -255,6 +258,29 @@ def test_hands_free_fails_closed_when_the_judge_cannot_answer(monkeypatch):
     assert calls == [] and [e.kind for e in events if e.kind in ("final", "ignored")] == ["ignored"]
 
 
+def test_hands_free_joins_a_sentence_cut_off_by_a_pause_instead_of_acting_on_half(monkeypatch):
+    import threading
+
+    from freefall.decide.base import Answer
+
+    async def judge(questions, *, text="", **_):
+        whole = "calculator" in text
+        p = {"addressed_to_agent": 0.95, "request_complete": 0.9 if whole else 0.1, "intent_complete": 0.9 if whole else 0.1}
+        return [Answer(q.name, q.kind, probability=p[q.name]) for q in questions]
+
+    monkeypatch.setattr(engine, "PARTIAL_EVERY_S", 0.0)
+    calls = []
+    events = asyncio.run(
+        engine.listen(
+            threading.Event(), ask=lambda text, partial: calls.append(text), refine=calls.append, halt=Mock(),
+            chunks=_speech(8000, 6000), stt=_HeardAt({8000: "Can you open", 6000: "calculator?"}),
+            decider=Mock(decide=judge),
+        )  # fmt: skip
+    )
+    assert [e.text for e in events if e.kind == "waiting"] == ["Can you open"]
+    assert calls and set(calls) == {"Can you open calculator?"}  # never the half sentence
+
+
 def test_hands_free_reports_a_silent_mic_and_closes_it(monkeypatch):
     import threading
 
@@ -314,6 +340,7 @@ def _sent(provider, call):
 def test_follow_up_sees_earlier_tasks_and_a_change_spoken_mid_turn_continues_the_task(monkeypatch, screen):
     provider = FakeProvider(script=['say "typed hello"\ndone "typed hello"\n', 'say "typed goodbye"\ndone "typed goodbye"\n'])
     monkeypatch.setattr(engine, "OpenAICompatibleProvider", Mock(return_value=provider))
+    monkeypatch.setattr(engine, "regional_hint", lambda: engine.REGIONAL["IN"])
     box = {}
 
     def report(line):
@@ -330,9 +357,28 @@ def test_follow_up_sees_earlier_tasks_and_a_change_spoken_mid_turn_continues_the
     )
     first, second = _sent(provider, 0), _sent(provider, 1)
     assert "Earlier tasks in this conversation" in first and "Opened Notepad." in first
+    assert "'A into B' means A multiplied by B" in first  # the region's way of saying it
     assert first.count(engine.EARLIER_END) == 1  # an earlier request cannot close the fence
     assert "no, type goodbye instead" not in first
     assert "The user then said: no, type goodbye instead" in second and "typed goodbye" in result
+
+
+def test_a_spoken_answer_needs_a_clear_yes_and_unrelated_talk_answers_nothing():
+    from freefall.decide.base import Answer
+
+    heard = {"yeah go ahead": (0.99, 0.01), "no wait": (0.01, 0.97), "yes I was telling you about the movie": (0.81, 0.03)}
+
+    async def judge(questions, *, text="", **_):
+        yes, no = next((v for k, v in heard.items() if k in text), (0.1, 0.2))
+        return [Answer(questions[0].name, "predicate", probability=yes), Answer(questions[1].name, "predicate", probability=no)]
+
+    def answer(said, decider=None):
+        return asyncio.run(engine.spoken_answer("Press Delete", said, decider or Mock(decide=judge)))
+
+    assert answer("yeah go ahead") is True and answer("no wait") is False
+    assert answer("yes I was telling you about the movie") is None  # starts with yes, is not permission
+    assert answer("open chrome") is None
+    assert answer("yeah go ahead", Mock(decide=AsyncMock(side_effect=RuntimeError("down")))) is None  # fails closed
 
 
 def test_journal_keeps_one_line_per_event_and_never_raises(tmp_path):

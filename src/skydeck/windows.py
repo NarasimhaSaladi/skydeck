@@ -37,6 +37,19 @@ def clip_children(widget):
     win32gui.SetWindowLong(hwnd, wc.GWL_STYLE, style | wc.WS_CLIPCHILDREN)
 
 
+OWN = set()  # Skydeck's own clickable windows (bar, pill, confirmation), by top-level HWND
+
+
+def pointer_on_own():
+    """True when the pointer is over one of Skydeck's own windows: a click there answers
+    Skydeck, it does not take the desktop over from it."""
+    try:
+        hwnd = win32gui.WindowFromPoint(win32gui.GetCursorPos())
+        return ctypes.windll.user32.GetAncestor(wintypes.HWND(hwnd), 2) in OWN  # GA_ROOT
+    except Exception:
+        return False
+
+
 def no_activate(hwnd):
     """Clicks reach the window, but it never takes focus from the app being driven."""
     style = win32gui.GetWindowLong(hwnd, wc.GWL_EXSTYLE)

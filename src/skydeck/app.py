@@ -146,6 +146,8 @@ class Deck:
         self.forming = None  # a request heard mid-sentence while a task runs; its final words follow
         self.recall = []  # (when, mode, request, result) of finished tasks, for follow-ups
         self.log = Journal((file or prefs.path()).parent / "logs")
+        self.asking = self.confirm = None  # a risky step waiting for yes or no: (future, step), and its window
+        self.unasked = False  # a request heard during that wait was an answer; its final words are too
         self.overlay = None
         self.history = []
         self.steps = []
@@ -533,9 +535,11 @@ class Deck:
                     self.overlay.speech(True)
                 elif ev.kind == "partial":
                     self.overlay.heard(ev.text)
+                elif ev.kind == "waiting":
+                    self.overlay.heard(ev.text + " \u2026")
                 elif ev.kind in ("intent", "final"):
                     self.overlay.heard(ev.text, final=True)
-                if ev.kind in ("final", "ignored", "stt_error"):
+                if ev.kind in ("final", "waiting", "ignored", "stt_error"):
                     self.overlay.speech(False)
             self.send("voice", (ev.kind, ev.text))
 
@@ -702,13 +706,19 @@ class Deck:
         wait = self.settings.countdown
         summary = describe(cmd.raw) or cmd.raw
         self.send("confirm", (choice, summary, verdict.reason, wait))
+        self.asking = (choice, summary)  # while it waits, speech is an answer, not a new request
+        self.log.write("confirm", step=summary, reason=verdict.reason)
         if self.overlay:
             self.overlay.confirm_start(summary, wait)
         try:
-            return await asyncio.wait_for(choice, wait) and not self.kill.stopped
+            ok = await asyncio.wait_for(choice, wait) and not self.kill.stopped
+            self.log.write("confirmed", step=summary, allowed=bool(ok))
+            return ok
         except TimeoutError:
+            self.log.write("confirmed", step=summary, allowed=False, timed_out=True)
             return False
         finally:
+            self.asking = None
             if self.overlay:
                 self.overlay.confirm_end()
 
@@ -802,14 +812,33 @@ class Deck:
             elif kind == "voice":
                 if self.pill:
                     self.pill.heard(*value)
+                asking = self.asking
+                if asking and value[0] in ("final", "ignored", "waiting") and value[1]:
+                    # A step waits for permission: whatever was said is judged as its answer.
+                    said = value[1]
+                    job = self.runner.submit(engine.spoken_answer(asking[1], said))
+                    job.add_done_callback(
+                        lambda f, a=asking, s=said: self.send(
+                            "answered", (a[0], s, None if f.cancelled() or f.exception() else f.result())
+                        )
+                    )
+            elif kind == "answered":
+                choice, said, ok = value
+                self.log.write("answered", text=said, allowed=ok)
+                if ok is not None and self.confirm and self.confirm.future is choice and not choice.done():
+                    self.confirm.answer(ok)
             elif kind == "ask":
-                if self.ears:
+                if self.asking:
+                    self.unasked = value[1]  # spoken to the question on screen, not a new task
+                elif self.ears:
                     self.asked(*value)
             elif kind == "refine":
                 # The final words belong to the latest ask: one heard during a task (now it can
                 # be routed), else the task that started from a partial transcript (once).
                 self.log.write("refine", text=value)
-                if self.forming is not None:
+                if self.unasked:
+                    self.unasked = False
+                elif self.forming is not None:
                     self.route(value)
                 elif self.busy and self.partial:
                     self.partial = False
@@ -855,7 +884,7 @@ class Deck:
                     self.pill.step(value)
             elif kind == "confirm":
                 if not value[0].done():
-                    Confirm(self, *value)
+                    self.confirm = Confirm(self, *value)
             elif kind == "mark":
                 windows.marker(self.root, *value)
             elif kind == "finish":
@@ -936,8 +965,11 @@ class Floating:
         if not windows.exclude(hwnd):
             top.destroy()
             raise RuntimeError("Windows cannot hide Skydeck's status pill from screen capture.")
+        self.hwnd = hwnd
+        windows.OWN.add(hwnd)
 
     def close(self):
+        windows.OWN.discard(getattr(self, "hwnd", None))
         if self.top.winfo_exists():
             self.top.destroy()
 
@@ -1033,6 +1065,9 @@ class Pill(Floating):
         elif kind in ("intent", "final"):
             self.say(f"\u201c{text}\u201d", INK)
             self.clear_at = time.monotonic() + 2.5
+        elif kind == "waiting":
+            self.say(f"\u201c{text} \u2026\u201d  \u00b7  go on", INK2)
+            self.clear_at = time.monotonic() + engine.CARRY_S
         elif kind == "ignored":
             self.say(f"\u201c{text}\u201d  \u00b7  not for me" if text else "", INK3)
             self.clear_at = time.monotonic() + 2.0
@@ -1083,12 +1118,13 @@ class Pill(Floating):
 
 
 class Confirm(Floating):
-    """A risky step waits here. No answer before the countdown ends means no."""
+    """A risky step waits here. No answer before the countdown ends means no. It never
+    takes keyboard focus: the app being driven must still be in front when the step runs."""
 
     def __init__(self, deck, future, summary, reason, wait):
         self.future, self.wait, self.shown = future, wait, time.monotonic()
         try:
-            super().__init__(deck, 560, 62, 66, focus=True)
+            super().__init__(deck, 560, 62, 66)
         except RuntimeError:
             self.settle(False)
             return
@@ -1102,14 +1138,11 @@ class Confirm(Floating):
         words = tk.Frame(top, bg=BG)
         words.pack(side="left", fill="x", expand=True)
         tk.Label(words, text=summary[:48], bg=BG, fg=INK, font=(FONT, 11, "bold"), anchor="w").pack(fill="x")
-        tk.Label(words, text=(reason or "Needs your OK")[:70], bg=BG, fg=INK2, font=(FONT, 9), anchor="w").pack(
+        how = "Say yes or no, or click" if deck.ears else "Click to answer"
+        tk.Label(words, text=f"{how}  \u00b7  {reason or 'risky step'}"[:78], bg=BG, fg=INK2, font=(FONT, 9), anchor="w").pack(
             fill="x"
         )
-        top.bind("<Key-y>", lambda _: self.answer(True))
-        top.bind("<Key-n>", lambda _: self.answer(False))
-        top.bind("<Escape>", lambda _: self.answer(False))
         top.deiconify()
-        top.focus_force()
         self.tick()
 
     def settle(self, ok):

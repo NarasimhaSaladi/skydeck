@@ -31,6 +31,7 @@ HALLUCINATIONS = {
     "thanks",
     "thanks for watching",
     "thank you for watching",
+    "merci d'avoir regardé cette vidéo",
     "bye",
     "bye bye",
 }
