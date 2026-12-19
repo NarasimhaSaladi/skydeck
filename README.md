@@ -4,7 +4,7 @@
 
 **A Windows desktop agent you can ask to explain, point, preview, or act.**
 
-Speak a task, review the transcript, and decide how much control to hand over.
+Turn the microphone on and just say what you want, or type it. Decide how much control to hand over.
 
 <img src="docs/skydeck.png" width="632" alt="Skydeck's floating command bar in Practice mode, with a timeline of two earlier requests and their timings">
 
@@ -23,7 +23,7 @@ Imagine you're looking at an unfamiliar editor and want to save your work.
 | **Practice** | “Click the Save button” | The planner proposes actions. The companion flies to the first target; a simulated input backend previews one turn. |
 | **Live** | “Click the Save button” | After your approval, the pointer glides to the target, Skydeck clicks, and it checks the resulting screen. |
 
-Skydeck starts in **Practice** and returns to it after a Live run. Only Live can send mouse or keyboard input.
+Skydeck starts in **Practice** and returns to it after a Live run, except while a spoken Live session is on (you allowed it when you turned the microphone on). Only Live can send mouse or keyboard input.
 
 ### Fast paths
 
@@ -33,17 +33,18 @@ Skydeck starts in **Practice** and returns to it after a Live run. Only Live can
 | “open calculator” in Live | Launches the app from the Start list in one step, with no Start-menu typing. Only apps Windows lists in Start, the user's folders and web links can be opened. | 2.6 s, including the safety check and waiting for the window |
 | Any planned task | Connections stay open between requests, and the planner's prompt is sent ahead of time so the server has it cached. | Wait for the first word of a plan: 1.9 s to about 1.0 s |
 | “open calculator and work out 7 times 6” in Live | The planner reads the app's controls by name through UI Automation (`#37 button "Equals"`) and writes `press #37` instead of guessing pixels. | 28.6 s and 3 turns, against 36.9 s and 6 turns with pixel clicks, which missed the keypad three times |
+| “Open notepad and type hello world”, spoken | The words appear while you speak. Once a partial transcript is judged a complete request, the task starts before you finish, and the final words correct it. | Started 1.5 s before the clip ended. Each partial took about 0.43 s on CUDA, and each judgement about 0.4 s. |
 
 These are single runs over Tailscale to a shared server, not a benchmark.
 
 ## How it works
 
-Skydeck splits the work between a Windows client and a private inference server. Speech stays on the laptop. The server handles visual reasoning, target location, and risk assessment.
+Skydeck splits the work between a Windows client and a private inference server. Speech audio stays on the laptop. The server handles visual reasoning, target location, and risk assessment.
 
 ```mermaid
 flowchart TD
-    Voice["Speak"] --> Whisper["Local Whisper large-v3-turbo"]
-    Whisper --> Task["Review or type a task"]
+    Voice["Speak · mic stays on"] --> Whisper["Local Whisper large-v3-turbo"]
+    Whisper -->|Meant for Skydeck? Sage| Task["Spoken or typed task"]
     Task -->|Simple command| Instant["Instant grammar · no planner"]
     Instant --> Gate
     Task --> Context["Task + primary screen"]
@@ -77,7 +78,8 @@ flowchart TD
 | [Separate Find path](src/skydeck/engine.py) | A request to locate a button skips the planner and never constructs an input backend. |
 | [Element tables from UI Automation](src/skydeck/uia.py) | Each turn lists the front app's enabled controls, plus its open menus and dialogs, with role, name, value and position. One cached UI Automation query per window takes about 50 ms. Before a Live `press #N`, Skydeck re-reads the control and refuses with `stale_target` if its role, name or position changed. Text goes in through the control's value when it has one. Password fields are never listed. Turn it off with Settings → Read app controls. |
 | [Change-gated capture](src/freefall/capture/gate.py) | A small grayscale comparison filters nearly identical frames before JPEG encoding. Periodic refreshes keep the view current. |
-| [Local speech recognition](src/freefall/audio/gpu_speech.py) | Voice activity detection isolates one utterance. Whisper runs on CUDA with a CPU fallback. A transcript is editable, not an instruction to act. |
+| [Hands-free voice](src/freefall/audio/voice.py) | Freefall's voice pipeline: the microphone stays open, voice activity detection splits utterances, and Whisper (CUDA, CPU fallback) re-reads the words every 0.6 s while you speak. Sage judges each transcript's text: is it addressed to Skydeck (start at p ≥ 0.5), and, for a partial, is the request already complete (start early when both are ≥ 0.7)? Asides and phone calls are ignored. There is no wake word and no keyword list. Stop words (“stop”, “cancel”, “never mind”) always stop the task and are never judged. If the judge fails, nothing starts. A request spoken during a task runs after it. |
+| [Floating pill](src/skydeck/app.py) | Like Freefall's companion pill, it stays on screen while the bar is hidden. It shows the mode, the live transcript, the current step, the elapsed time, **Stop** and the microphone. A finished task leaves its result there instead of reopening the bar. Click the pill or press the shortcut to open the bar with the full timeline. |
 | [Windows input monitoring](src/freefall/act/interrupt_win.py) | Tagged input distinguishes the agent's events from yours. Live refuses to start if the monitor is unavailable. |
 | [Instant commands](src/freefall/instant.py) and [Start-app launcher](src/skydeck/launcher.py) | One-step requests never wait for a model. `open "Name"` resolves against the Start app list, so a planner line cannot run an arbitrary program or path. |
 | [Completion check with a fallback](src/skydeck/judge.py) | Sage judges whether the task is done. If its image path fails, Qwen answers the same yes-or-no question and Skydeck reads the probability of its first token, not a number the model wrote. The risk check never falls back. |
@@ -113,9 +115,9 @@ For a persistent setup, put just the base URL in `.env.spark` at the project roo
 ### First run
 
 1. Connect to your private network, such as Tailscale. Close sensitive windows and open a harmless test document on the primary display.
-2. Select the microphone or type a command. The first voice request may download Whisper weights. Review the text before selecting **Run**.
-3. Try **Find** or **Practice** first. In Live, approve each run. A risky step shows a pill with a countdown: choose **Allow** or **Cancel** (or press **Y** or **N**). No answer before the countdown ends denies the action.
-4. While a request runs, a status pill at the top of the screen shows the current step, the elapsed time and **Stop**. It never takes focus from the app being driven.
+2. Type a command and select **Run**, or select the microphone to turn on hands-free listening and say what you want. No Run click is needed, and saying “stop” stops the task. Select the microphone again to turn listening off. Whisper loads when the app starts; the first launch may download its weights.
+3. Try **Find** or **Practice** first. In Live, approve each typed run, or approve once when you turn the microphone on in Live. A risky step shows a pill with a countdown: choose **Allow** or **Cancel** (or press **Y** or **N**). No answer before the countdown ends denies the action.
+4. A pill at the top of the screen shows what Skydeck hears and does: the live transcript, the current step, the elapsed time and **Stop**. It stays after the task with the result and never takes focus from the app being driven.
 
 | Control | Action |
 | :--- | :--- |
@@ -128,8 +130,8 @@ Settings are saved in `%APPDATA%\Skydeck\settings.json`. Live is never remembere
 
 ### Privacy and limits
 
-- **Leaves the device:** the task and primary-screen images go to the configured server, including in Practice. Find sends the target and a screenshot. Use only a trusted endpoint.
-- **Stays local:** microphone audio, saved snips, and the in-memory timeline of the last 8 requests. The microphone is not always on.
+- **Leaves the device:** the task and primary-screen images go to the configured server, including in Practice. Find sends the target and a screenshot. While the microphone is on, the text of what you say (never the audio) goes to the server to judge whether it is meant for Skydeck. Use only a trusted endpoint.
+- **Stays local:** microphone audio, saved snips, and the in-memory timeline of the last 8 requests. The microphone is on only while you leave hands-free listening on, and the pill's red microphone shows it.
 - **Live is not sandboxed.** Watch each run and do not launch elevated. Screen-change detection can miss small changes, Qwen can emit direct coordinates, and visual verification can be wrong.
 
 ## Tests

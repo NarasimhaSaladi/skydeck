@@ -1,6 +1,7 @@
 """Windows command bar. Tk owns the UI; one long-lived asyncio loop runs every request."""
 
 import asyncio
+import math
 import queue
 import re
 import threading
@@ -117,9 +118,10 @@ class Deck:
         self.runner = Runner()
         # Load Whisper now (a few seconds, once) so the first mic press starts transcribing at once.
         threading.Thread(target=self.preload_speech, name="whisper-load", daemon=True).start()
-        self.busy = self.closing = self.voice = False
+        self.busy = self.closing = self.live_ok = self.partial = False
         self.hotkey = hotkey
-        self.job = self.snip = self.hud = self.kill = None
+        self.job = self.snip = self.pill = self.kill = None
+        self.ears = self.brain = self.queued = self.pending = None  # hands-free: the listener's stop flag, the running Brain, the next request, early final words
         self.overlay = None
         self.history = []
         self.steps = []
@@ -407,6 +409,8 @@ class Deck:
         if mode != "Live" and mode != self.settings.mode:
             self.settings.mode = mode
             prefs.save(self.settings, self.file)
+        if self.pill:
+            self.pill.refresh()
         self.warm()
 
     @staticmethod
@@ -426,6 +430,10 @@ class Deck:
         if self.busy:
             self.stop()
         elif self.hotkey:
+            try:
+                self.perch()
+            except RuntimeError:  # the pill cannot hide from capture, so the bar stays
+                return
             self.root.withdraw()
         else:
             self.help.set("The shortcut is unavailable, so the bar stays open")
@@ -434,7 +442,16 @@ class Deck:
         self.root.deiconify()
         self.root.lift()
         self.entry.focus_force()
+        if self.pill and not (self.busy or self.ears):
+            self.pill.close()
+            self.pill = None
         self.warm()
+
+    def perch(self):
+        """The pill that stays on screen while the bar is hidden, like Freefall's companion pill."""
+        if self.pill is None or not self.pill.top.winfo_exists():
+            self.pill = Pill(self)
+        return self.pill
 
     def close(self):
         if self.busy:
@@ -444,22 +461,110 @@ class Deck:
             self.quit()
 
     def quit(self):
+        if self.ears:
+            self.ears.set()
         if self.overlay:
             self.overlay.close()
         self.runner.close()
         self.root.destroy()
 
+    # --- hands-free voice --------------------------------------------------------
+
+    def speak(self):
+        """The microphone switches hands-free listening on or off."""
+        if self.ears:
+            self.deafen()
+        else:
+            self.hear()
+
+    def allow_live(self, words):
+        return messagebox.askyesno(
+            "Allow desktop control?",
+            "Skydeck will use your real mouse and keyboard on the primary display.\n"
+            "Press Esc twice or say \u201cstop\u201d to stop.\n\n" + words,
+            default="no",
+            parent=self.root,
+        )
+
+    def hear(self):
+        if self.mode == "Live":
+            self.show()  # the consent dialog belongs to the bar; a hidden owner can hide it
+            if not self.allow_live("It will act on what you say until you turn the microphone off."):
+                return
+        self.live_ok = self.mode == "Live"
+        stop = self.ears = threading.Event()
+        self.mic.config(image=self.icon("mic", CUTAWAY, 34))
+        self.help.set("Listening  \u00b7  say a task, or \u201cstop\u201d")
+
+        def event(ev):
+            if self.overlay:
+                if ev.kind == "start":
+                    self.overlay.speech(True)
+                elif ev.kind == "partial":
+                    self.overlay.heard(ev.text)
+                elif ev.kind in ("intent", "final"):
+                    self.overlay.heard(ev.text, final=True)
+                if ev.kind in ("final", "ignored", "stt_error"):
+                    self.overlay.speech(False)
+            self.send("voice", (ev.kind, ev.text))
+
+        job = self.runner.submit(
+            engine.listen(
+                stop,
+                ask=lambda text, partial: self.send("ask", (text, partial)),
+                refine=lambda text: self.send("refine", text),
+                halt=lambda: self.send("halt", None),
+                event=event,
+                level=lambda pcm: self.overlay and self.overlay.mic(pcm),
+            )
+        )
+        job.add_done_callback(lambda f: self.send("deaf", (stop, None if f.cancelled() else f.exception())))
+        try:
+            self.perch().refresh()
+        except RuntimeError:  # no pill: listening goes on with the bar showing
+            return
+        if not self.busy:
+            self.root.withdraw()
+
+    def deafen(self, error=None):
+        if self.ears:
+            self.ears.set()
+        self.ears = self.queued = None
+        self.live_ok = False
+        self.mic.config(image=self.icon("mic", CANOPY, 34))
+        self.help.set("Ctrl + Shift + Space shows or stops")
+        if self.overlay:
+            self.overlay.speech(False)
+        if error:
+            self.lit(f"Microphone: {str(error)[:40]}", CUTAWAY)
+        if self.pill:
+            self.pill.refresh(error and f"Microphone stopped: {error}")
+
+    def asked(self, text, partial):
+        """A spoken request: it runs at once, or after the task that is running now."""
+        if self.busy:
+            self.queued = text
+            if self.pill:
+                self.pill.heard("next", text)
+            return
+        if self.mode == "Live" and not self.live_ok:
+            self.show()
+            if not self.allow_live(text):
+                return
+            self.live_ok = True
+        self.text.set(text)
+        self.start(partial)
+
     # --- one request -------------------------------------------------------------
 
     def stop(self):
+        self.queued = None  # stopping cancels what was waiting too
+        if not self.kill:
+            return
         self.kill.trigger("Stopped by user")
         if self.job:
             self.job.cancel()
         self.lit("Stopping", HOLD)
-
-    def speak(self):
-        if not self.busy:
-            self.start(True)
 
     def submit(self):
         if self.busy:
@@ -468,38 +573,27 @@ class Deck:
         if not self.text.get().strip():
             self.lit("Type a task or press the microphone", HOLD)
             return
-        if self.mode == "Live" and not messagebox.askyesno(
-            "Allow desktop control?",
-            "Skydeck will use your real mouse and keyboard on the primary display.\n"
-            "Press Esc twice to stop.\n\n" + self.text.get(),
-            default="no",
-            parent=self.root,
-        ):
+        if self.mode == "Live" and not self.allow_live(self.text.get()):
             return
-        self.start(False)
+        self.start()
 
-    def start(self, voice):
+    def start(self, partial=False):
         self.busy = True
         self.kill = KillSwitch()
         self.started = time.monotonic()
-        self.voice = voice
         self.request = self.text.get().strip()
+        self.partial = partial
+        self.brain = self.pending = None
         self.steps = []
         self.entry.config(state="disabled")
         self.go.config(text="Stop")
-        if voice:
-            self.lit("Listening")
-            self.mic.config(image=self.icon("mic", CUTAWAY, 34))
-            if self.overlay:
-                self.overlay.speech(True)
-        else:
-            self.lit("Working")
-            self.root.withdraw()
-            try:
-                self.hud = Hud(self, self.mode, self.request)
-            except Exception as exc:
-                self.finish(str(exc), True)
-                return
+        self.lit("Working")
+        self.root.withdraw()
+        try:
+            self.perch().task(self.mode, self.request)
+        except Exception as exc:
+            self.finish(str(exc), True)
+            return
         self.job = self.runner.submit(self.work())
 
     async def work(self):
@@ -511,17 +605,16 @@ class Deck:
         except (Exception, asyncio.CancelledError) as exc:
             result = self.kill.reason or str(exc) or type(exc).__name__
             error = True
-            if self.overlay and not self.voice:
+            if self.overlay:
                 self.overlay.line("KILL SWITCH")
         self.send("finish", (result, error))
+
+    def bind(self, brain):
+        self.send("bound", brain)
 
     async def perform(self):
         if self.kill.stopped:
             raise asyncio.CancelledError
-        if self.voice:
-            return await engine.dictate(
-                lambda state: self.send("status", state), lambda text: self.send("partial", text)
-            )
         await asyncio.sleep(0.22)  # allow DWM to remove the bar before capturing
         if self.overlay and (self.overlay.error or not self.overlay.excluded_from_capture):
             raise RuntimeError(self.overlay.error or "Windows cannot exclude the overlay from capture.")
@@ -535,6 +628,8 @@ class Deck:
             stage=self.overlay,
             settings=self.settings,
             keep_alive=True,
+            partial=self.partial,
+            on_brain=self.bind,
         )
 
     async def approve(self, cmd, verdict):
@@ -574,36 +669,32 @@ class Deck:
 
     def finish(self, result, error):
         self.busy = False
-        self.job = None
-        if self.hud:
-            self.hud.close()
-            self.hud = None
-        if self.overlay and self.voice:
-            self.overlay.speech(False)
+        self.job = self.brain = None
         if self.closing:
             self.quit()
             return
         self.entry.config(state="normal")
-        self.mic.config(image=self.icon("mic", CANOPY, 34))
         self.go.config(text="Run")
         elapsed = time.monotonic() - self.started
         self.lit("Stopped" if error else "Ready", CUTAWAY if error else LANDED)
-        if self.voice and not error:
-            self.text.set(result)
-            self.lit("Check the words, then Run", HOLD)
-        elif self.voice:
-            # A failed dictation is not a task: say so in the status line and keep what is in the box.
-            self.lit("Didn't catch that. Try again" if "speech" in result.lower() else result[:40], CUTAWAY)
-        else:
-            ends = [s[1] for s in self.steps[1:]] + [self.started + elapsed]
-            steps = [(text, end - at, note) for (text, at, note), end in zip(self.steps, ends)]
-            self.history.append((self.request or "Voice", self.mode, elapsed, steps, result, error))
-            self.history = self.history[-8:]
-            self.timeline()
-            if not error:
-                self.text.set("")
-        self.select("Practice" if self.mode == "Live" and not self.voice else self.mode)
-        self.show()
+        ends = [s[1] for s in self.steps[1:]] + [self.started + elapsed]
+        steps = [(text, end - at, note) for (text, at, note), end in zip(self.steps, ends)]
+        self.history.append((self.request or "Task", self.mode, elapsed, steps, result, error))
+        self.history = self.history[-8:]
+        self.timeline()
+        if not error:
+            self.text.set("")
+        # A spoken Live session keeps Live: the user allowed it when the microphone went on.
+        self.select("Practice" if self.mode == "Live" and not self.ears else self.mode)
+        # Like Freefall, the pill keeps the result on screen; the bar does not pop back.
+        # The shortcut or a click on the pill opens it with the full timeline.
+        try:
+            self.perch().done(result, error)
+        except RuntimeError:  # no pill (it cannot hide from capture): fall back to the bar
+            self.show()
+        if self.queued:
+            text, self.queued = self.queued, None
+            self.asked(text, False)
 
     def timeline(self):
         feed = self.feed
@@ -637,12 +728,43 @@ class Deck:
                 self.stop() if self.busy else self.show()
             elif kind == "status":
                 self.lit(value)
-            elif kind == "partial":
-                if self.busy and self.voice:
-                    self.text.set(value)
+            elif kind == "voice":
+                if self.pill:
+                    self.pill.heard(*value)
+            elif kind == "ask":
+                if self.ears:
+                    self.asked(*value)
+            elif kind == "refine":
+                # The final words belong to the latest ask: a waiting request, else the task
+                # that started from a partial transcript (once).
+                if self.queued:
+                    self.queued = value
+                elif self.busy and self.partial:
+                    self.partial = False
+                    self.request = value
+                    if self.brain:
+                        self.runner.loop.call_soon_threadsafe(self.brain.add_utterance, value)
+                    else:
+                        self.pending = value  # the task has not built its Brain yet
+                    if self.pill:
+                        self.pill.retitle(value)
+            elif kind == "bound":
+                if self.busy:
+                    self.brain = value
+                    if self.pending:
+                        self.runner.loop.call_soon_threadsafe(value.add_utterance, self.pending)
+                self.pending = None
+            elif kind == "halt":
+                self.queued = None
+                if self.busy:
+                    self.stop()
+            elif kind == "deaf":
+                stop, error = value
+                if stop is self.ears:  # the microphone failed; a switch-off already cleared it
+                    self.deafen(error or "closed")
             elif kind == "step":
-                if self.hud:
-                    self.hud.step(value)
+                if self.pill:
+                    self.pill.step(value)
             elif kind == "confirm":
                 if not value[0].done():
                     Confirm(self, *value)
@@ -732,36 +854,141 @@ class Floating:
             self.top.destroy()
 
 
-class Hud(Floating):
-    """What Skydeck is doing right now, with Stop one click away. It never takes focus."""
+class Pill(Floating):
+    """Freefall's floating pill for Windows: what Skydeck is doing, what it is hearing, and Stop,
+    the microphone and the bar one click away. It stays while the bar is hidden (a finished task
+    leaves its result here instead of reopening the bar) and never takes focus."""
 
-    def __init__(self, deck, mode, request):
-        super().__init__(deck, 460, 44, 14)
+    WIDTH, HEIGHT = 480, 44
+    SETTLE_S = 6.0  # a result stays this long, then the pill goes back to idle
+
+    def __init__(self, deck):
+        super().__init__(deck, self.WIDTH, self.HEIGHT, 14)
         px, top = deck.px, self.top
-        self.started = time.monotonic()
-        dot = tk.Canvas(top, width=px(10), height=px(10), bg=BG, highlightthickness=0)
-        dot.create_oval(px(1), px(1), px(9), px(9), fill=CUTAWAY if mode == "Live" else CANOPY, outline="")
-        dot.pack(side="left", padx=(px(16), px(8)))
-        tk.Label(top, text=mode, bg=BG, fg=INK, font=(FONT, 10, "bold")).pack(side="left")
-        deck.chip(top, "\u25a0  Stop", deck.stop, 74, 28, CARD, INK, BG, bold=True, outline=EDGE).pack(
-            side="right", padx=(px(8), px(10))
-        )
-        self.clock = tk.Label(top, text="0:00", bg=BG, fg=INK3, font=("Consolas", 10))
-        self.clock.pack(side="right")
-        self.label = tk.Label(top, text=request[:44], bg=BG, fg=INK2, font=(FONT, 10), anchor="w")
+        self.started = self.settle_at = self.clear_at = None
+        self.height = px(self.HEIGHT)
+        row = tk.Frame(top, bg=BG, height=px(self.HEIGHT))
+        row.pack(fill="x")
+        row.pack_propagate(False)
+        self.dot = tk.Canvas(row, width=px(12), height=px(12), bg=BG, highlightthickness=0)
+        self.lamp = self.dot.create_oval(px(2), px(2), px(10), px(10), fill=LANDED, outline="")
+        self.dot.pack(side="left", padx=(px(14), px(8)))
+        self.mode = tk.Label(row, bg=BG, fg=INK, font=(FONT, 10, "bold"))
+        self.mode.pack(side="left")
+        deck.chip(row, "\u2303", deck.show, 30, 28, CARD, INK2, BG, outline=EDGE).pack(side="right", padx=(px(6), px(10)))
+        self.ear = tk.Label(row, bg=BG, bd=0, cursor="hand2")
+        self.ear.bind("<Button-1>", lambda _: deck.speak())
+        self.ear.pack(side="right")
+        self.stopper = deck.chip(row, "\u25a0  Stop", deck.stop, 74, 28, CARD, INK, BG, bold=True, outline=EDGE)
+        self.clock = tk.Label(row, bg=BG, fg=INK3, font=("Consolas", 10))
+        self.label = tk.Label(row, bg=BG, fg=INK2, font=(FONT, 10), anchor="w", cursor="hand2", width=1)
         self.label.pack(side="left", fill="x", expand=True, padx=px(10))
+        self.label.bind("<Button-1>", lambda _: deck.show())
+        # The live transcript and results, under the row (Freefall's speech bubble).
+        self.caption = tk.Label(
+            top, bg=BG, fg=INK2, font=(FONT, 10), anchor="w", justify="left", wraplength=px(self.WIDTH - 44)
+        )
+        self.refresh()
         top.deiconify()
         self.tick()
 
+    # --- what it shows -----------------------------------------------------------
+
+    def refresh(self, note=None):
+        """Idle: listening for a task, or just ready."""
+        if not self.top.winfo_exists() or self.deck.busy:
+            return
+        self.started = self.settle_at = None
+        listening = bool(self.deck.ears)
+        self.ear.config(image=self.deck.icon("mic", CUTAWAY if listening else INK2, 24))
+        self.mode.config(text=self.deck.mode)
+        self.label.config(text="Listening  \u00b7  say a task" if listening else "Ready  \u00b7  Ctrl+Shift+Space", fg=INK2)
+        self.dot.itemconfig(self.lamp, fill=CANOPY if listening else LANDED)
+        self.stopper.pack_forget()
+        self.clock.pack_forget()
+        self.say(note or "", INK3)
+
+    def task(self, mode, request):
+        self.started, self.settle_at = time.monotonic(), None
+        self.mode.config(text=mode)
+        self.retitle(request)
+        self.dot.itemconfig(self.lamp, fill=CUTAWAY if mode == "Live" else CANOPY)
+        self.ear.config(image=self.deck.icon("mic", CUTAWAY if self.deck.ears else INK2, 24))
+        self.stopper.pack(side="right", padx=self.deck.px(6), before=self.label)
+        self.clock.pack(side="right", padx=self.deck.px(4), before=self.label)
+        self.say("")
+
+    def retitle(self, text):
+        self.label.config(text=text[:52], fg=INK)
+
     def step(self, text):
         if self.top.winfo_exists():
-            self.label.config(text=text[:44], fg=INK)
+            self.label.config(text=text[:52], fg=INK)
+
+    def done(self, result, error):
+        first, _, rest = result.strip().partition("\n")
+        self.label.config(text=(first or ("Stopped" if error else "Done"))[:52], fg=CUTAWAY if error else INK)
+        self.dot.itemconfig(self.lamp, fill=CUTAWAY if error else LANDED)
+        self.stopper.pack_forget()
+        more = (first[52:] + "\n" + rest).strip() if len(first) > 52 else rest.strip()
+        self.say(more[:220], INK2)
+        self.settle_at = time.monotonic() + self.SETTLE_S + (4 if more else 0)
+
+    def heard(self, kind, text, *_):
+        """Every voice event: the words appear while the user is still speaking."""
+        if kind == "start":
+            if self.settle_at and not self.deck.busy:
+                self.refresh()  # new speech replaces a finished result
+            self.say("\u2026", INK2)
+        elif kind == "partial":
+            self.say(text, INK)
+        elif kind in ("intent", "final"):
+            self.say(f"\u201c{text}\u201d", INK)
+            self.clear_at = time.monotonic() + 2.5
+        elif kind == "ignored":
+            self.say(f"\u201c{text}\u201d  \u00b7  not for me" if text else "", INK3)
+            self.clear_at = time.monotonic() + 2.0
+        elif kind == "next":
+            self.say(f"Next: {text}", INK2)
+        elif kind == "stt_error":
+            self.say(f"Could not transcribe ({text})", CUTAWAY)
+            self.clear_at = time.monotonic() + 3.0
+
+    def say(self, text, color=INK2):
+        """Show or hide the caption line, growing the pill to fit it."""
+        if not self.top.winfo_exists():
+            return
+        self.clear_at = None
+        self.caption.config(text=text, fg=color)
+        px = self.deck.px
+        if text and not self.caption.winfo_manager():
+            self.caption.pack(fill="x", padx=px(16), pady=(0, px(10)))
+        elif not text and self.caption.winfo_manager():
+            self.caption.pack_forget()
+        self.top.update_idletasks()
+        height = px(self.HEIGHT) + (self.caption.winfo_reqheight() + px(10) if text else 0)
+        if height != self.height:
+            self.height = height
+            self.top.geometry(f"{px(self.WIDTH)}x{height}+{self.top.winfo_x()}+{self.top.winfo_y()}")
 
     def tick(self):
-        if self.top.winfo_exists():
-            secs = int(time.monotonic() - self.started)
+        if not self.top.winfo_exists():
+            return
+        now = time.monotonic()
+        if self.started is not None and self.deck.busy:
+            secs = int(now - self.started)
             self.clock.config(text=f"{secs // 60}:{secs % 60:02d}")
-            self.top.after(250, self.tick)
+        if self.settle_at is not None and now >= self.settle_at and not self.deck.busy:
+            self.refresh()
+        if self.clear_at is not None and now >= self.clear_at:
+            self.say("")
+        if self.deck.ears and not self.deck.busy and self.settle_at is None:
+            # A breathing dot while the microphone is open.
+            px, r = self.deck.px, 3 + 2 * (1 + math.sin(now * 4.2)) / 2
+            self.dot.coords(self.lamp, px(6 - r), px(6 - r), px(6 + r), px(6 + r))
+        else:
+            self.dot.coords(self.lamp, *(self.deck.px(v) for v in (2, 2, 10, 10)))
+        self.top.after(60, self.tick)
 
 
 class Confirm(Floating):

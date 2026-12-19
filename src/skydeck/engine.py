@@ -20,7 +20,8 @@ from freefall.act.mapping import Mapping
 from freefall.act.win_uia import focused_element
 from freefall.audio.gpu_speech import Model
 from freefall.audio.sources import mic_chunks
-from freefall.audio.vad import EnergyVAD
+from freefall.audio.utterance import is_stop
+from freefall.audio.voice import VoicePipeline
 from freefall.brain import Brain, BrainConfig
 from freefall.brain.loop import coordinate_space
 from freefall.brain.prompt import system_prompt
@@ -122,52 +123,63 @@ def whisper():
         return _load_whisper()
 
 
-async def dictate(report, partial=None):
-    """Listen for one utterance and transcribe it locally. While the user is
-    still speaking, `partial(text)` gets a fresh transcript of everything said
-    so far about every PARTIAL_EVERY_S; the final pass runs once speech ends."""
-    loading = asyncio.create_task(asyncio.to_thread(whisper))  # load while the mic opens
-    vad = EnergyVAD(calibrate_ms=300)
-    heard, guess, last, final = "", None, 0.0, None
+class LocalSTT:
+    """Whisper on this PC, off the event loop."""
 
-    async def transcribe(pcm, rate):
-        nonlocal heard
-        text = await asyncio.to_thread(lambda: whisper().transcribe(pcm, rate))
-        if text and final is None:
-            heard = text
-            partial(text)
+    async def transcribe(self, pcm, rate):
+        return await asyncio.to_thread(lambda: whisper().transcribe(pcm, rate))
 
-    report("Opening microphone")
-    try:
-        async with asyncio.timeout(30), aclosing(mic_chunks()) as chunks:
-            report("Listening")
-            async for pcm, rate in chunks:
-                for event in vad.feed(pcm, emit_speech=False):
-                    if event.kind == "start":
-                        report("Hearing you")
-                    elif event.kind == "end":
-                        final = event.pcm
-                if final is not None:
-                    break
-                now = time.monotonic()
-                # One Whisper call at a time: a partial that is still running is never queued behind.
-                if (
-                    partial and loading.done() and (guess is None or guess.done())
-                    and now - last >= PARTIAL_EVERY_S and len(vad.utterance()) >= rate // 2
-                ):  # fmt: skip
-                    last = now
-                    guess = asyncio.create_task(transcribe(vad.utterance(), rate))
-    finally:
-        if guess is not None:
-            await asyncio.gather(guess, return_exceptions=True)
-    if final is None:
-        raise RuntimeError("No speech detected")
-    await loading
-    report("Transcribing locally")
-    text = await asyncio.to_thread(lambda: whisper().transcribe(final, rate))
-    if not (text or heard):
-        raise ValueError("No clear speech detected. Try again.")
-    return text or heard
+
+async def listen(stop, *, ask, refine, halt, event=None, level=None, chunks=None, stt=None, decider=None):
+    """Hands-free voice until `stop` (a threading.Event) is set, like Freefall's VoicePipeline:
+    the mic stays open, Whisper re-reads the utterance every PARTIAL_EVERY_S, and the decision
+    model judges whether speech is meant for Skydeck. No wake word, no Run button.
+
+    ask(text, partial): start a task. It fires on a partial once the request is clearly complete
+      (addressed and complete both >= 0.7; partial=True), else on the final transcript (addressed >= 0.5).
+    refine(text): the final words of a task that started from a partial.
+    halt(): a stop word ("stop", "cancel", "never mind"), never judged away.
+    event(VoiceEvent): every start, partial, intent, final and ignored, for the live caption.
+    level(pcm): every mic chunk, for the companion's level rings.
+    Speech the judge cannot rule on starts nothing (fails closed)."""
+    stt = stt or LocalSTT()
+    if decider is None:
+        decider = Judge(SPARK, PLANNER)
+    early = False
+
+    def intent(text):
+        nonlocal early
+        if is_stop(text):
+            halt()
+            return
+        # The pipeline records "intent" just before acting on a partial, "final" before a final.
+        early = bool(pipe.events) and pipe.events[-1].kind == "intent"
+        ask(text, early)
+
+    def final(text):
+        nonlocal early
+        if early and not is_stop(text):
+            refine(text)
+        early = False
+
+    pipe = VoicePipeline(
+        stt, decider, partial_every_s=PARTIAL_EVERY_S, calibrate_ms=300,
+        on_intent=intent, on_final=final, on_event=event,
+    )  # fmt: skip
+
+    async def until_stopped(source):
+        async with aclosing(source) as mic:
+            async for pcm, rate in mic:
+                if stop.is_set():
+                    return
+                if level:
+                    level(pcm)
+                yield pcm, rate
+
+    if isinstance(stt, LocalSTT):
+        await asyncio.to_thread(whisper)  # a cold start loads the model before the first words
+    await pipe.run(until_stopped(chunks if chunks is not None else mic_chunks()))
+    return pipe.events
 
 
 class DesktopExecutor(Executor):
@@ -294,9 +306,14 @@ class DesktopExecutor(Executor):
         return await super().execute(cmd, frame)
 
 
-async def run(text, mode, stop, report, confirm, mark, *, stage=None, settings=None, keep_alive=False):
+async def run(
+    text, mode, stop, report, confirm, mark, *, stage=None, settings=None, keep_alive=False, partial=False,
+    on_brain=None,
+):  # fmt: skip
     """One request. `stage` is the overlay (fly, ripple); `keep_alive` leaves the
-    HTTP connections open for the next request on the same event loop."""
+    HTTP connections open for the next request on the same event loop. `partial`: the
+    text is a partial transcript the final words may still replace; `on_brain(brain)`
+    hands the running Brain to the caller for that."""
     if mode not in MODES or not text.strip():
         raise ValueError("Choose a mode and enter a task.")
     if not SPARK:
@@ -354,7 +371,9 @@ async def run(text, mode, stop, report, confirm, mark, *, stage=None, settings=N
             # "open chrome", "scroll down", "press ctrl+s": no planner call. The lines still pass the
             # safety gate and the mode, exactly like lines the planner wrote.
             lines = None
-            if settings.instant and mode != "Guide":
+            # A partial transcript may still grow ("open calculator" ... "and work out 7 times 6"):
+            # only the planner can take the final words, so instant runs only on finished requests.
+            if settings.instant and mode != "Guide" and not partial:
                 pid = front.front_pid() if front else None
                 intent = instant_intent(text, front.bundle_id(pid) if pid else None)
                 if intent is not None:
@@ -404,6 +423,10 @@ async def run(text, mode, stop, report, confirm, mark, *, stage=None, settings=N
                 ),
             )
             brain.note_task_id = tasks.add(text, activate=True).id
+            # Started from a partial transcript: the final words replace the task (Brain.add_utterance).
+            brain.task_from_partial = partial
+            if on_brain:
+                on_brain(brain)
             if live:
                 executor.user_event_count = lambda: brain.takeovers
 
