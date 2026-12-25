@@ -9,7 +9,12 @@ Turn the microphone on and say what you want, or type it. You decide how much co
 ![Windows 11](https://img.shields.io/badge/Windows-11-6c9bff?style=flat-square&labelColor=0c0e14)
 ![Python 3.12](https://img.shields.io/badge/Python-3.12-a8c7fa?style=flat-square&labelColor=0c0e14)
 ![Speech stays on your PC](https://img.shields.io/badge/Speech-stays_on_your_PC-b78cff?style=flat-square&labelColor=0c0e14)
-![MIT License](https://img.shields.io/badge/License-MIT-81c995?style=flat-square&labelColor=0c0e14)
+[![MIT License](https://img.shields.io/badge/License-MIT-81c995?style=flat-square&labelColor=0c0e14)](LICENSE)
+
+![Planner: Qwen3.8-Flash-Next](https://img.shields.io/badge/Planner-Qwen3.8--Flash--Next-6c9bff?style=flat-square&labelColor=0c0e14)
+![Pointer: Deixis-4B](https://img.shields.io/badge/Pointer-Deixis--4B-b78cff?style=flat-square&labelColor=0c0e14)
+![Judge: Sage-Decision-1.5-4B](https://img.shields.io/badge/Judge-Sage--Decision--1.5--4B-f28b82?style=flat-square&labelColor=0c0e14)
+![Speech: Whisper large-v3-turbo](https://img.shields.io/badge/Speech-Whisper_large--v3--turbo-81c995?style=flat-square&labelColor=0c0e14)
 
 <img src="docs/live.png" width="640" alt="Skydeck's command bar on a deep blue glow, in Live mode: a greeting, a pill-shaped input holding the request open notepad and type hello from skydeck, a red Run button, four mode chips with Live chosen in red, and the hint Uses your real mouse and keyboard. Press Esc twice to stop">
 
@@ -120,21 +125,29 @@ flowchart TD
 | :--- | :--- |
 | [Separate Find path](src/skydeck/engine.py) | A request to locate a button skips the planner and never constructs an input backend. |
 | [Element tables from UI Automation](src/skydeck/uia.py) | Each turn lists the front app's enabled controls, plus its open menus and dialogs, with role, name, value and position. One cached UI Automation query per window takes about 50 ms. Before a Live `press #N`, Skydeck re-reads the control and refuses with `stale_target` if its role, name or position changed. Text goes in through the control's value when it has one. Password fields are never listed. Turn it off with Settings → Read app controls. |
-| [Change-gated capture](src/freefall/capture/gate.py) | A small grayscale comparison filters nearly identical frames before JPEG encoding. Periodic refreshes keep the view current. |
 | [Hands-free voice](src/freefall/audio/voice.py) | Freefall's voice pipeline. Voice activity detection splits utterances, and Whisper (CUDA, CPU fallback) re-reads the words every 0.6 s while you speak. The decision model judges each transcript's text: is it addressed to Skydeck (start at p ≥ 0.5), and, for a partial, is the request already complete (start early when both are ≥ 0.7)? A final transcript that is addressed but not yet a complete request waits for the next utterance and joins it. [What that means in use](#talk-to-it). |
-| [Follow-ups](src/skydeck/engine.py) | Like Freefall, the planner sees the last 6 requests in the same mode and how they ended, for 30 minutes, fenced as untrusted context. “Do that again” or “now close it” then has something to refer to. |
 | [Typing that arrives intact](src/freefall/act/windows.py) | Text of two or more characters is pasted with <kbd>Ctrl</kbd> + <kbd>V</kbd> and your clipboard text is put back; line breaks and tabs stay real keys, so a search still submits. On the author's PC, keys sent 15 ms apart scrambled Windows 11 Notepad 4 times out of 4, and paste was exact 18 times out of 18. A clipboard holding an image or files is left alone, and the text is typed with keys 30 ms apart. |
+| [Windows input monitoring](src/freefall/act/interrupt_win.py) | Tagged input distinguishes the agent's events from yours. Live refuses to start if the monitor is unavailable. |
+| [Completion check with a fallback](src/skydeck/judge.py) | Sage judges whether the task is done. If its image path fails, Qwen answers the same yes-or-no question and Skydeck reads the probability of its first token, not a number the model wrote. When the check cannot see the result, the planner is told to look again without repeating a step; if it still says done, the run ends as “not confirmed” instead of redoing finished work. The risk check never falls back. |
+
+<details>
+<summary><b>11 more design choices</b></summary>
+
+| Design choice | Why it matters |
+| :--- | :--- |
+| [Change-gated capture](src/freefall/capture/gate.py) | A small grayscale comparison filters nearly identical frames before JPEG encoding. Periodic refreshes keep the view current. |
+| [Follow-ups](src/skydeck/engine.py) | Like Freefall, the planner sees the last 6 requests in the same mode and how they ended, for 30 minutes, fenced as untrusted context. “Do that again” or “now close it” then has something to refer to. |
 | [Your way of saying it](src/skydeck/engine.py) | The planner gets a note for the Windows region. In India, “7 into 8” means 7 × 8 and “9 by 3” means 9 ÷ 3; without the note the planner read “7 into 8” as division. |
 | [Session journal](src/skydeck/journal.py) | One JSON line per event in `%APPDATA%\Skydeck\logs\<date>.jsonl`: what the microphone heard and how it was judged, every request, every engine line and each result. Kept for 14 days. |
 | [Custom instructions](src/skydeck/launcher.py) | A box in Settings for standing instructions in your own words. The planner reads them on every task (on Chrome's profile picker it then presses the profile you named instead of guessing). The launcher reads them too: if they name exactly one browser profile, “open chrome” raises that profile's open window, or starts it with that profile, and the picker never appears. A name that fits several profiles picks none. |
 | [Gemini for comparison](src/skydeck/gemini.py) | **Settings → Models → Gemini** runs the same pipeline with Gemini as planner, judge and click model, so a failure can be pinned on the models or on the code. It uses Gemini's ordinary chat API for the planner and the click model, and Gemini's Decisions API (`gemini-decision-2`) for the judge: the counterpart of Sage, with typed questions in and calibrated probabilities out. A key that cannot use the Decisions API falls back to a chat call that writes JSON probabilities. Never the Live API. Free-tier keys have small or zero quotas on the larger models; the error then names the limit. The key is kept in Windows Credential Manager, not in a file. Speech recognition stays local either way. |
 | [Confirmations that stay out of the way](src/skydeck/app.py) | The confirmation pill never takes keyboard focus, so the app being driven is still in front when the step runs. Moving the mouse to answer it is not treated as you taking over. |
 | [Floating pill](src/skydeck/app.py) | Like Freefall's companion pill, it stays on screen while the bar is hidden. It shows the mode, the live transcript, the current step, the elapsed time, **Stop** and the microphone. A finished task leaves its result there instead of reopening the bar. Click the pill or press the shortcut to open the bar with the full timeline. |
-| [Windows input monitoring](src/freefall/act/interrupt_win.py) | Tagged input distinguishes the agent's events from yours. Live refuses to start if the monitor is unavailable. |
 | [Instant commands](src/freefall/instant.py) and [Start-app launcher](src/skydeck/launcher.py) | One-step requests never wait for a model. `open "Name"` resolves against the Start app list, so a planner line cannot run an arbitrary program or path. |
-| [Completion check with a fallback](src/skydeck/judge.py) | Sage judges whether the task is done. If its image path fails, Qwen answers the same yes-or-no question and Skydeck reads the probability of its first token, not a number the model wrote. When the check cannot see the result, the planner is told to look again without repeating a step; if it still says done, the run ends as “not confirmed” instead of redoing finished work. The risk check never falls back. |
 | [Companion flight and pointer glide](src/freefall/ui/overlay.py) | The companion flies to each target on an arc with a trail; in Live the real pointer follows the same curve. Every overlay window is excluded from screen capture, so the planner never sees it. |
 | [Independent task state](src/skydeck/engine.py) | Each request gets a fresh in-memory task store, so unfinished work cannot silently become part of the next prompt. |
+
+</details>
 
 **Example from a Practice run:** On a generated 800 × 480 screen, the Save button occupied `(310, 180)` to `(490, 260)`. Qwen requested a named click, Deixis returned `(400, 218)` in screen pixels, and Sage allowed the simulated action. That was two pixels from the button's center. No input was sent. This is one integration example, not an accuracy benchmark.
 
