@@ -151,6 +151,34 @@ flowchart TD
 
 **Example from a Practice run:** On a generated 800 × 480 screen, the Save button occupied `(310, 180)` to `(490, 260)`. Qwen requested a named click, Deixis returned `(400, 218)` in screen pixels, and Sage allowed the simulated action. That was two pixels from the button's center. No input was sent. This is one integration example, not an accuracy benchmark.
 
+## Click accuracy
+
+[`scripts/deixis_eval.py`](scripts/deixis_eval.py) draws Windows-like screens with known target boxes, asks Deixis-4B for each target, and counts a hit when the point lands inside the box. One run on 19 December 2026 ([raw results](scripts/deixis_eval_results.json)):
+
+| How the target was described | Hits |
+| :--- | :--- |
+| By its name (“the Save button”) | 29 of 29 |
+| By what it does | 17 of 18 |
+| By position (“the fourth file in the list”) | 5 of 8 |
+| **All targets** | **51 of 55** |
+| Target not on screen, correctly refused | 9 of 10 |
+
+Median response time was 1.2 s, measured from the laptop over Tailscale. These are generated screens, not real apps. Counting by position is the weak spot, which is one reason Live prefers pressing controls by name.
+
+## Compared with OpenAI Skydive
+
+Skydeck is an independent project inspired by Skydive, not a copy, and has not been benchmarked against it.
+
+| Idea | In Skydeck |
+| :--- | :--- |
+| Change the task while it runs | Yes, by voice. New requests wait in a queue. |
+| Take over at any moment | Yes. Your mouse or keyboard input interrupts the step; <kbd>Esc</kbd> twice stops the task. |
+| Point instead of act | Yes: Find and Guide. |
+| Ask before risky steps | Yes, by voice or click. No answer means no. |
+| Work in apps that have no API | Yes, through UI Automation and vision. |
+| Keep screen and audio private | Partly. Audio stays on the PC and screenshots are not saved by the client, but screenshots do go to the model server. |
+| Continuous video and audio into one model | No. Speech is transcribed locally and the planner sees screenshots. |
+
 ## Quick start
 
 **Requirements:** Windows 11 x64, Python 3.12 with Tcl/Tk, [uv](https://docs.astral.sh/uv/), and access to a compatible inference server. NVIDIA acceleration is optional.
